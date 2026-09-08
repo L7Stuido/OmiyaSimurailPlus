@@ -60,4 +60,3 @@ src/main/java/com/crystaelix/simurail/addon/
 自由转向架维护说明：`docs/free-bogies.md`。
 
 
-若 GitHub 要登录，用 Personal Access Token 当密码，或安装 GitHub CLI：`gh auth login` 后 `gh repo create`。
