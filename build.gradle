@@ -1,0 +1,121 @@
+plugins {
+	id "com.crystaelix.loom" version "1.13-SNAPSHOT"
+	id "eclipse"
+	id "idea"
+}
+
+repositories {
+	mavenCentral()
+	exclusiveContent {
+		forRepository {
+			maven { url = "https://maven.parchmentmc.net/" }
+		}
+		filter { includeGroup "org.parchmentmc.data" }
+	}
+}
+
+def mcVersion = "1.21.1"
+def modId = "simurail_brake_weakener"
+def modVersion = "1.0.1-0908"
+
+def minecraftModsDir = providers.gradleProperty("minecraftModsDir")
+		.getOrElse("../Simurail-Brake-Weakener/compile-mods-sable205")
+def extractedCompileDepsDir = file("../Simurail-Brake-Weakener/compile-deps")
+def simurail0908Jar = file("compile-deps/simurail-0908.jar")
+def omiyaApiJarPath = findProperty("omiyaApiJar") ?: "../../RailwayTexs/Blocks-And-Bogies-1.21.1/build/libs/OmiyaB-and-Bs-1.1.0-omiya.4.jar"
+def omiyaApiJar = file(omiyaApiJarPath)
+
+group = "com.crystaelix.simurail.addon"
+version = modVersion
+base.archivesName = "OmiyaSimurailPlus"
+
+tasks.withType(AbstractArchiveTask).configureEach {
+	archiveVersion.set("v${modVersion}")
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+	withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = "UTF-8"
+	options.fork = false
+}
+
+loom {
+	silentMojangMappingsLicense()
+	runs {
+		configureEach {
+			property "forge.logging.console.level", "debug"
+		}
+		client
+		server
+	}
+}
+
+dependencies {
+	def localModJars = fileTree(minecraftModsDir) {
+		include "*.jar"
+		exclude "simurail*.jar"
+	}
+	def extractedCompileDeps = fileTree(extractedCompileDepsDir) {
+		include "**/*.jar"
+		exclude "**/simurail*.jar"
+	}
+	compileOnly files(simurail0908Jar, localModJars, extractedCompileDeps, omiyaApiJar)
+
+	minecraft "com.mojang:minecraft:${mcVersion}"
+	mappings loom.layered {
+		officialMojangMappings()
+		parchment "org.parchmentmc.data:parchment-${mcVersion}:2024.11.17@zip"
+	}
+	neoForge "net.neoforged:neoforge:21.1.248"
+
+	testImplementation platform("org.junit:junit-bom:5.11.4")
+	testImplementation "org.junit.jupiter:junit-jupiter"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+	testRuntimeOnly "org.junit.platform:junit-platform-console"
+}
+
+tasks.withType(Test).configureEach {
+	useJUnitPlatform()
+}
+
+// Crystaelix Loom's remapped Gradle test worker cannot discover project test
+// classes on Windows. Run the same Jupiter engine on the test runtime classpath
+// through ConsoleLauncher so `test` and `check` still execute the verification.
+tasks.register("bbmodelTest", JavaExec) {
+	dependsOn testClasses
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = "org.junit.platform.console.ConsoleLauncher"
+	args "execute", "--disable-banner", "--fail-if-no-tests",
+			"--select-class", "com.crystaelix.simurail.addon.client.bbmodel.BbModelLibraryParsingTest",
+			"--select-class", "com.crystaelix.simurail.addon.bbmodel.BbModelPackagesTest"
+}
+
+tasks.named("test") {
+	enabled = false
+	dependsOn bbmodelTest
+}
+
+processResources {
+	inputs.property "version", project.version
+	filesMatching("META-INF/neoforge.mods.toml") {
+		expand "version": project.version
+	}
+}
+
+jar {
+	manifest {
+		attributes(
+			"Specification-Title": modId,
+			"Specification-Vendor": "Crystaelix",
+			"Specification-Version": "1",
+			"Implementation-Title": base.archivesName.get(),
+			"Implementation-Version": project.version,
+			"Implementation-Vendor": "Crystaelix"
+		)
+	}
+}

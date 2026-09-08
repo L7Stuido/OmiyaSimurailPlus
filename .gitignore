@@ -1,0 +1,12 @@
+.gradle/
+build/
+runs/
+run/
+logs/
+compile-deps/
+release/
+*.iml
+.idea/
+eclipse/
+bin/
+.DS_Store
