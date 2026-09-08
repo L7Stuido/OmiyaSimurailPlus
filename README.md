@@ -59,24 +59,5 @@ src/main/java/com/crystaelix/simurail/addon/
 
 自由转向架维护说明：`docs/free-bogies.md`。
 
-## 上传 GitHub / Upload to GitHub
-
-1. 在 GitHub 新建 **空仓库**（不要勾 README / .gitignore / license）。  
-   Create an **empty** repository (no README / .gitignore / license).
-2. 仓库名建议：`OmiyaSimurailPlus` 或 `simurail-brake-weakener-0908`。
-3. 本机（在本目录打开终端）：
-
-```bat
-git init
-git add src docs gradle gradlew gradlew.bat build.gradle settings.gradle gradle.properties README.md .gitignore
-git commit -m "Initial Simurail 0908 addon source"
-git branch -M main
-git remote add origin https://github.com/YOUR_USER/YOUR_REPO.git
-git push -u origin main
-```
-
-4. **不要提交** `.gradle/`、`build/`、`compile-deps/`、`logs/`、Simurail/Create 原版 jar。  
-   **Do not commit** those folders or upstream jars.
-5. Release：把 `build/libs/OmiyaSimurailPlus-v1.0.1-0908.jar` 挂到 GitHub Release，说明依赖 Simurail 0908。
 
 若 GitHub 要登录，用 Personal Access Token 当密码，或安装 GitHub CLI：`gh auth login` 后 `gh repo create`。
