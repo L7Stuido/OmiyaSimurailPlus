@@ -1,0 +1,135 @@
+{
+  "render_type": "solid",
+  "textures": {
+    "head": "simurail:block/coupler/automatic/knuckle"
+  },
+  "elements": [
+    {
+      "from": [
+        0.12,
+        -1.48,
+        -1.18
+      ],
+      "to": [
+        1.52,
+        1.48,
+        2.16
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            6,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "west": {
+          "uv": [
+            6,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "north": {
+          "uv": [
+            6,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "south": {
+          "uv": [
+            6,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "up": {
+          "uv": [
+            6,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "down": {
+          "uv": [
+            6,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        }
+      }
+    },
+    {
+      "from": [
+        -0.5,
+        -1.39,
+        -1.18
+      ],
+      "to": [
+        0.12,
+        1.39,
+        -0.43
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            8,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "north": {
+          "uv": [
+            8,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "south": {
+          "uv": [
+            8,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "up": {
+          "uv": [
+            8,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        },
+        "down": {
+          "uv": [
+            8,
+            4,
+            9,
+            7
+          ],
+          "texture": "#head"
+        }
+      }
+    }
+  ]
+}

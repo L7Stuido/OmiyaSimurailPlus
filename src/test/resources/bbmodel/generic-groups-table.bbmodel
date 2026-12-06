@@ -1,0 +1,15 @@
+{
+  "meta": {"format_version": "5.0", "model_format": "free"},
+  "textures": [],
+  "groups": [
+    {"uuid": "group-root", "name": "Rotated root", "origin": [3, 4, 5], "rotation": [0, 30, 0], "visibility": true, "export": true},
+    {"uuid": "group-hidden", "name": "Not exported", "origin": [9, 9, 9], "rotation": [15, 0, 0], "visibility": true, "export": false}
+  ],
+  "elements": [
+    {"uuid": "mesh-child", "type": "mesh", "vertices": {"p0": [0,0,0], "p1": [1,0,0], "p2": [0,1,0]}, "faces": {"face": {"vertices": ["p0", "p1", "p2"], "uv": {"p0": [0,0], "p1": [1,0], "p2": [0,1]}, "texture": 0}}}
+  ],
+  "outliner": [
+    {"uuid": "group-root", "children": ["mesh-child"]},
+    {"uuid": "group-hidden", "children": ["mesh-child"]}
+  ]
+}

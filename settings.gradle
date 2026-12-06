@@ -21,4 +21,4 @@ plugins {
 	id "org.gradle.toolchains.foojay-resolver-convention" version "[0,)"
 }
 
-rootProject.name = "Simurail-Brake-Weakener-0908"
+rootProject.name = "Simurail-Brake-Weakener-1205"

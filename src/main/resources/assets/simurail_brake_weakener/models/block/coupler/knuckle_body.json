@@ -1,0 +1,253 @@
+{
+  "render_type": "solid",
+  "textures": {
+    "head": "simurail:block/coupler/automatic/knuckle"
+  },
+  "elements": [
+    {
+      "from": [
+        -3,
+        -1.92,
+        -2.9
+      ],
+      "to": [
+        -1.8,
+        1.92,
+        2.9
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            0,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "north": {
+          "uv": [
+            0,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        }
+      }
+    },
+    {
+      "from": [
+        -1.8,
+        -1.9,
+        1.25
+      ],
+      "to": [
+        0.85,
+        1.9,
+        2.9
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            2,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "north": {
+          "uv": [
+            2,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "south": {
+          "uv": [
+            2,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "up": {
+          "uv": [
+            2,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        },
+        "down": {
+          "uv": [
+            2,
+            0,
+            6,
+            4
+          ],
+          "texture": "#head"
+        }
+      }
+    },
+    {
+      "from": [
+        -1.8,
+        -1.87,
+        -2.89
+      ],
+      "to": [
+        -0.85,
+        1.87,
+        -1.95
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            3,
+            0,
+            4,
+            4
+          ],
+          "texture": "#head"
+        },
+        "north": {
+          "uv": [
+            3,
+            0,
+            4,
+            4
+          ],
+          "texture": "#head"
+        },
+        "south": {
+          "uv": [
+            3,
+            0,
+            4,
+            4
+          ],
+          "texture": "#head"
+        },
+        "up": {
+          "uv": [
+            3,
+            0,
+            4,
+            4
+          ],
+          "texture": "#head"
+        },
+        "down": {
+          "uv": [
+            3,
+            0,
+            4,
+            4
+          ],
+          "texture": "#head"
+        }
+      }
+    },
+    {
+      "from": [
+        0.04,
+        1.9,
+        1.39
+      ],
+      "to": [
+        0.94,
+        2.15,
+        2.29
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            6,
+            4,
+            8,
+            6
+          ],
+          "texture": "#head"
+        },
+        "west": {
+          "uv": [
+            6,
+            4,
+            8,
+            6
+          ],
+          "texture": "#head"
+        },
+        "north": {
+          "uv": [
+            6,
+            4,
+            8,
+            6
+          ],
+          "texture": "#head"
+        },
+        "south": {
+          "uv": [
+            6,
+            4,
+            8,
+            6
+          ],
+          "texture": "#head"
+        },
+        "up": {
+          "uv": [
+            6,
+            4,
+            8,
+            6
+          ],
+          "texture": "#head"
+        }
+      }
+    }
+  ]
+}

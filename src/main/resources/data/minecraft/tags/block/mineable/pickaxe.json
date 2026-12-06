@@ -1,0 +1,10 @@
+{
+  "values": [
+	"simurail_brake_weakener:manual_smoke_emitter",
+	"simurail_brake_weakener:automatic_smoke_emitter",
+    "simurail_brake_weakener:ballast_8kpg",
+    "simurail_brake_weakener:ballast_16kpg",
+    "simurail_brake_weakener:ballast_32kpg",
+    "simurail_brake_weakener:ballast_64kpg"
+  ]
+}

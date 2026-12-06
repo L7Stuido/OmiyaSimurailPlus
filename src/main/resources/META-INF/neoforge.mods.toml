@@ -1,0 +1,90 @@
+modLoader = "javafml"
+loaderVersion = "[2,)"
+license = "MIT"
+
+[[mods]]
+	modId = "simurail_brake_weakener"
+	version = "${version}"
+displayName = "Simurail Brake Weakener"
+description = "Adds Simurail free bogies, inertia, wheel-rail adhesion, and suspension adjustments."
+	authors = "Crystaelix"
+
+[[mixins]]
+	config = "simurail_brake_weakener.mixins.json"
+
+[[dependencies.simurail_brake_weakener]]
+	modId = "minecraft"
+	versionRange = "[1.21,1.21.2)"
+	type = "required"
+	ordering = "NONE"
+	side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+	modId = "simurail"
+	versionRange = "[0.1.6,0.1.7)"
+	type = "required"
+	ordering = "AFTER"
+	side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+modId = "sable"
+versionRange = "[2.0.6,3)"
+type = "required"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+modId = "simulated"
+versionRange = "[1.3.1,2)"
+type = "required"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+modId = "aeronautics_bundled"
+versionRange = "[1.3,)"
+type = "optional"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+modId = "create"
+	versionRange = "[6,)"
+	type = "required"
+	ordering = "AFTER"
+	side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+	modId = "create_bb"
+	versionRange = "[0,)"
+	type = "optional"
+	ordering = "AFTER"
+	side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+	modId = "railways"
+	versionRange = "[0.3.0-alpha.2,0.4.0)"
+	type = "required"
+	ordering = "AFTER"
+	side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+	modId = "veil"
+	versionRange = "[4,)"
+	type = "required"
+	ordering = "AFTER"
+	side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+	modId = "sable_schematic_api"
+	versionRange = "[0,)"
+	type = "optional"
+	ordering = "AFTER"
+	side = "BOTH"
+
+[[dependencies.simurail_brake_weakener]]
+	modId = "interiors"
+	versionRange = "[0,)"
+	type = "optional"
+	ordering = "AFTER"
+	side = "BOTH"

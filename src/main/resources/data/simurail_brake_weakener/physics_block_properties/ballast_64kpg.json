@@ -1,0 +1,7 @@
+{
+  "priority": 1001,
+  "selector": "simurail_brake_weakener:ballast_64kpg",
+  "properties": {
+    "sable:mass": 64.0
+  }
+}

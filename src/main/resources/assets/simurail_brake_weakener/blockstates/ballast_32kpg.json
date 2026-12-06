@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "simurail_brake_weakener:block/ballast"
+    }
+  }
+}

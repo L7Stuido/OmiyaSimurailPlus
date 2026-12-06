@@ -1,0 +1,11 @@
+{
+	"block.physics_bogey.rail_joint": {
+		"sounds": [
+			"simurail_brake_weakener:rail_joint_1",
+			"simurail_brake_weakener:rail_joint_2",
+			"simurail_brake_weakener:rail_joint_3",
+			"simurail_brake_weakener:rail_joint_4"
+		],
+		"subtitle": "subtitles.simurail_brake_weakener.rail_joint"
+	}
+}

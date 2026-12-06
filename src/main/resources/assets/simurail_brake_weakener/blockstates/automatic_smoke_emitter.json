@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "facing=north": { "model": "simurail_brake_weakener:block/automatic_smoke_emitter" },
+    "facing=south": { "model": "simurail_brake_weakener:block/automatic_smoke_emitter", "y": 180, "uvlock": true },
+    "facing=east": { "model": "simurail_brake_weakener:block/automatic_smoke_emitter", "y": 90, "uvlock": true },
+    "facing=west": { "model": "simurail_brake_weakener:block/automatic_smoke_emitter", "y": 270, "uvlock": true },
+    "facing=up": { "model": "simurail_brake_weakener:block/automatic_smoke_emitter", "x": 270, "uvlock": true },
+    "facing=down": { "model": "simurail_brake_weakener:block/automatic_smoke_emitter", "x": 90, "uvlock": true }
+  }
+}

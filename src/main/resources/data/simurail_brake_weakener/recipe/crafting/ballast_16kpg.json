@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "B",
+    "B"
+  ],
+  "key": {
+    "B": {
+      "item": "simurail_brake_weakener:ballast_8kpg"
+    }
+  },
+  "result": {
+    "id": "simurail_brake_weakener:ballast_16kpg",
+    "count": 1
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "R",
+    "M"
+  ],
+  "key": {
+    "R": { "item": "minecraft:redstone" },
+    "M": { "item": "simurail_brake_weakener:manual_smoke_emitter" }
+  },
+  "result": { "id": "simurail_brake_weakener:automatic_smoke_emitter", "count": 1 }
+}

@@ -1,0 +1,105 @@
+{
+  "meta": {
+    "format_version": "4.10",
+    "model_format": "free"
+  },
+  "name": "Generic bogey fixture",
+  "resolution": {
+    "width": 32,
+    "height": 64
+  },
+  "textures": [],
+  "elements": [
+    {
+      "name": "inflated cube",
+      "uuid": "cube-visible",
+      "type": "cube",
+      "from": [0, 1, 2],
+      "to": [4, 5, 6],
+      "origin": [2, 3, 4],
+      "rotation": [10, 20, 30],
+      "inflate": 0.5,
+      "faces": {
+        "north": {
+          "uv": [1, 2, 9, 10],
+          "texture": 0,
+          "rotation": 450
+        }
+      }
+    },
+    {
+      "name": "index referenced cube",
+      "uuid": "cube-by-index",
+      "from": [-2, 0, -2],
+      "to": [2, 2, 2],
+      "rotation": {
+        "origin": [0, 1, 0],
+        "angle": 22.5,
+        "axis": "y"
+      },
+      "faces": {}
+    },
+    {
+      "name": "quad mesh",
+      "uuid": "mesh-main",
+      "type": "mesh",
+      "origin": [8, 8, 8],
+      "rotation": {
+        "x": 5,
+        "y": 15,
+        "z": 25
+      },
+      "vertices": {
+        "a": [0, 0, 0],
+        "b": [4, 0, 0],
+        "c": [4, 4, 0],
+        "d": [0, 4, 0]
+      },
+      "faces": {
+        "front": {
+          "vertices": ["a", "b", "c", "d"],
+          "uv": {
+            "a": [0, 0],
+            "b": [8, 0],
+            "c": [8, 8],
+            "d": [0, 8]
+          },
+          "texture": 0
+        }
+      }
+    },
+    {
+      "name": "hidden direct reference",
+      "uuid": "hidden-direct",
+      "from": [0, 0, 0],
+      "to": [1, 1, 1],
+      "visibility": false,
+      "export": false,
+      "faces": {}
+    }
+  ],
+  "outliner": [
+    {
+      "name": "root group",
+      "origin": [8, 8, 8],
+      "rotation": [0, 45, 0],
+      "children": [
+        {
+          "name": "nested group",
+          "origin": [1, 2, 3],
+          "rotation": {
+            "x": 10,
+            "z": -5
+          },
+          "children": ["cube-visible", 1]
+        },
+        "mesh-main"
+      ]
+    },
+    {
+      "uuid": "hidden-direct",
+      "visibility": false,
+      "export": false
+    }
+  ]
+}

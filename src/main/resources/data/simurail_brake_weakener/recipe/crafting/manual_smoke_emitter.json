@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "N",
+    "S"
+  ],
+  "key": {
+    "N": { "item": "minecraft:netherite_block" },
+    "S": { "item": "railways:smokestack_coalburner" }
+  },
+  "result": { "id": "simurail_brake_weakener:manual_smoke_emitter", "count": 1 }
+}

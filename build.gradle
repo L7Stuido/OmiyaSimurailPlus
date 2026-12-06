@@ -6,6 +6,16 @@ plugins {
 
 repositories {
 	mavenCentral()
+	// Keep test dependencies off the NeoForge mirror (TLS failures here).
+	exclusiveContent {
+		forRepository { maven { url = "https://repo.maven.apache.org/maven2/" } }
+		filter {
+			includeModule("io.github.juuxel", "unprotect")
+			includeGroupByRegex("org\\.junit.*")
+			includeGroup("org.opentest4j")
+			includeGroup("org.apiguardian")
+		}
+	}
 	exclusiveContent {
 		forRepository {
 			maven { url = "https://maven.parchmentmc.net/" }
@@ -16,27 +26,74 @@ repositories {
 
 def mcVersion = "1.21.1"
 def modId = "simurail_brake_weakener"
-def modVersion = "1.0.1-0908"
+def modVersion = "1.0.33-Astra-1205"
+def releaseLabel = "Astra1.0.33-1205"
+
+// FML 4 requires the internal version to start with a digit (ModInfo.VALID_VERSION).
+if (!(modVersion ==~ /^\d+.*/)) {
+	throw new GradleException("NeoForge mod version must start with a digit: ${modVersion}")
+}
 
 def minecraftModsDir = providers.gradleProperty("minecraftModsDir")
 		.getOrElse("../Simurail-Brake-Weakener/compile-mods-sable205")
 def extractedCompileDepsDir = file("../Simurail-Brake-Weakener/compile-deps")
-def simurail0908Jar = file("compile-deps/simurail-0908.jar")
-def omiyaApiJarPath = findProperty("omiyaApiJar") ?: "../../RailwayTexs/Blocks-And-Bogies-1.21.1/build/libs/OmiyaB-and-Bs-1.1.0-omiya.4.jar"
+def simurail016Jar = file("compile-deps/simurail-0.1.6+mc1.21.1.jar")
+def sable206Jar = file("compile-deps/sable-neoforge-1.21.1-2.0.6.jar")
+def sableCompileDepsDir = layout.buildDirectory.dir("compile-deps/sable-2.0.6")
+def omiyaApiJarPath = findProperty("omiyaApiJar") ?: "../../RailwayTexs/Blocks-And-Bogies-1.21.1/build/releases/OmiyaB-and-Bs-1.1.0-omiya.4.jar"
 def omiyaApiJar = file(omiyaApiJarPath)
+
+// Compile against the libraries actually bundled in Sable 2.0.6 (Veil 4.3.2),
+// rather than the older Veil extracted for the 0908 project.
+def extractSableCompileDeps = tasks.register("extractSableCompileDeps", Copy) {
+	from(zipTree(sable206Jar)) {
+		include "META-INF/jarjar/*.jar"
+		eachFile { path = name }
+		includeEmptyDirs = false
+	}
+	into(sableCompileDepsDir)
+}
+
+def flywheelCompileDir = layout.buildDirectory.dir("compile-deps/create-flywheel")
+def extractFlywheel = tasks.register("extractFlywheel", Copy) {
+	from(zipTree(fileTree(minecraftModsDir) { include "create-1.21.1-*.jar" }.singleFile)) {
+		include "META-INF/jarjar/flywheel-*.jar"
+		eachFile { path = name }
+		includeEmptyDirs = false
+	}
+	into(flywheelCompileDir)
+}
 
 group = "com.crystaelix.simurail.addon"
 version = modVersion
 base.archivesName = "OmiyaSimurailPlus"
 
 tasks.withType(AbstractArchiveTask).configureEach {
-	archiveVersion.set("v${modVersion}")
+	archiveVersion.set("v${releaseLabel}")
 }
 
 java {
 	sourceCompatibility = JavaVersion.VERSION_21
 	targetCompatibility = JavaVersion.VERSION_21
 	withSourcesJar()
+}
+
+// Loom's Mercury source remapper drops project sources on this Windows/JDK setup.
+// The project source already uses the named namespace used by this build, so ship
+// the ordinary sourcesJar instead of publishing the empty remapped archive.
+tasks.named("remapSourcesJar") {
+	enabled = false
+}
+
+tasks.register("publishSourcesJar", Copy) {
+	dependsOn tasks.named("sourcesJar")
+	from(tasks.named("sourcesJar").flatMap { it.archiveFile })
+	into(layout.buildDirectory.dir("libs"))
+	rename { "OmiyaSimurailPlus-v${releaseLabel}-sources.jar" }
+}
+
+tasks.named("assemble") {
+	dependsOn tasks.named("publishSourcesJar")
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -58,13 +115,19 @@ loom {
 dependencies {
 	def localModJars = fileTree(minecraftModsDir) {
 		include "*.jar"
-		exclude "simurail*.jar"
+		exclude "simurail*.jar", "sable-neoforge*.jar", "simulated-neoforge*.jar", "sable-photomancy*.jar"
 	}
 	def extractedCompileDeps = fileTree(extractedCompileDepsDir) {
 		include "**/*.jar"
-		exclude "**/simurail*.jar"
+		exclude "**/simurail*.jar", "**/veil-*.jar", "**/sable-companion-*.jar", "**/*sable_rapier*.jar"
 	}
-	compileOnly files(simurail0908Jar, localModJars, extractedCompileDeps, omiyaApiJar)
+	def targetDeps = fileTree("compile-deps") {
+		include "*.jar"
+		exclude "*-sources.jar", "simurail*.jar"
+	}
+	compileOnly files(fileTree(flywheelCompileDir) { include "*.jar" }).builtBy(extractFlywheel)
+	compileOnly files(simurail016Jar, targetDeps, localModJars, extractedCompileDeps, omiyaApiJar)
+	compileOnly files(fileTree(sableCompileDepsDir) { include "*.jar" }).builtBy(extractSableCompileDeps)
 
 	minecraft "com.mojang:minecraft:${mcVersion}"
 	mappings loom.layered {
@@ -77,6 +140,7 @@ dependencies {
 	testImplementation "org.junit.jupiter:junit-jupiter"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	testRuntimeOnly "org.junit.platform:junit-platform-console"
+	testImplementation files("compile-deps/photomancy-1.0.27.jar")
 }
 
 tasks.withType(Test).configureEach {
@@ -91,8 +155,21 @@ tasks.register("bbmodelTest", JavaExec) {
 	classpath = sourceSets.test.runtimeClasspath
 	mainClass = "org.junit.platform.console.ConsoleLauncher"
 	args "execute", "--disable-banner", "--fail-if-no-tests",
+			"--select-class", "com.crystaelix.simurail.addon.compat.BlueprintLinkNbtTest",
+			"--select-class", "com.crystaelix.simurail.addon.compat.PendingBlueprintControlsTest",
+			"--select-class", "com.crystaelix.simurail.addon.bbmodel.BlueprintModelArchiveTest",
 			"--select-class", "com.crystaelix.simurail.addon.client.bbmodel.BbModelLibraryParsingTest",
-			"--select-class", "com.crystaelix.simurail.addon.bbmodel.BbModelPackagesTest"
+			"--select-class", "com.crystaelix.simurail.addon.client.bbmodel.BogeyLinkPoseTest",
+			"--select-class", "com.crystaelix.simurail.addon.bbmodel.BbModelPackagesTest",
+			"--select-class", "com.crystaelix.simurail.addon.BogeyPasteRecoveryTest",
+			"--select-class", "com.crystaelix.simurail.addon.BogeyRecoveryWatchTest",
+			"--select-class", "com.crystaelix.simurail.addon.BogeyTickerRegistrationTest",
+			"--select-class", "com.crystaelix.simurail.addon.BogeyBlueprintNbtTest",
+			"--select-class", "com.crystaelix.simurail.addon.RailJointScheduleTest",
+			"--select-class", "com.crystaelix.simurail.addon.RailJointSuspensionIsolationTest",
+			"--select-class", "com.crystaelix.simurail.addon.VerticalSuspensionSupportTest",
+			"--select-class", "com.crystaelix.simurail.addon.CouplerLengthsTest",
+			"--select-class", "com.crystaelix.simurail.addon.ModVersionMetadataTest"
 }
 
 tasks.named("test") {
@@ -101,6 +178,9 @@ tasks.named("test") {
 }
 
 processResources {
+	from("examples/cee-single-arm.bbmodel") {
+		into "resourcepacks/cee_single_arm/assets/simurail_brake_weakener/pantograph"
+	}
 	inputs.property "version", project.version
 	filesMatching("META-INF/neoforge.mods.toml") {
 		expand "version": project.version

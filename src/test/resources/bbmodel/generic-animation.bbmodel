@@ -1,0 +1,88 @@
+{
+  "meta": {
+    "format_version": "5.0",
+    "model_format": "free"
+  },
+  "name": "animation fixture",
+  "resolution": { "width": 16, "height": 16 },
+  "textures": [],
+  "elements": [
+    {
+      "name": "wheel",
+      "uuid": "wheel-mesh",
+      "type": "mesh",
+      "origin": [0, 8, 0],
+      "rotation": [0, 0, 0],
+      "vertices": {
+        "a": [0, 0, 0],
+        "b": [1, 0, 0],
+        "c": [0, 1, 0]
+      },
+      "faces": {
+        "f": { "vertices": ["a", "b", "c"], "uv": { "a": [0, 0], "b": [1, 0], "c": [0, 1] }, "texture": 0 }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "wheel",
+      "uuid": "wheel-bone",
+      "origin": [0, 8, 0],
+      "rotation": [0, 0, 0],
+      "visibility": true,
+      "export": true,
+      "children": []
+    }
+  ],
+  "outliner": [
+    {
+      "uuid": "wheel-bone",
+      "children": ["wheel-mesh"]
+    }
+  ],
+  "animations": [
+    {
+      "name": "spin",
+      "loop": "loop",
+      "length": 2,
+      "animators": {
+        "wheel-bone": {
+          "name": "wheel",
+          "type": "bone",
+          "keyframes": [
+            {
+              "channel": "rotation",
+              "time": 0,
+              "interpolation": "linear",
+              "data_points": [{ "x": "0", "y": "0", "z": "0" }]
+            },
+            {
+              "channel": "rotation",
+              "time": 2,
+              "interpolation": "linear",
+              "data_points": [{ "x": "-360", "y": "0", "z": "0" }]
+            },
+            {
+              "channel": "position",
+              "time": 0,
+              "interpolation": "linear",
+              "data_points": [{ "x": "0", "y": "0", "z": "0" }]
+            },
+            {
+              "channel": "position",
+              "time": 1,
+              "interpolation": "linear",
+              "data_points": [{ "x": "0", "y": "8", "z": "0" }]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty",
+      "loop": "loop",
+      "length": 0,
+      "animators": {}
+    }
+  ]
+}

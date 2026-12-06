@@ -1,0 +1,100 @@
+{
+	"required": false,
+	"package": "com.crystaelix.simurail.addon.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"PhysicsBogeyBlueprintLinksMixin",
+    "CouplerBlueprintLinksMixin",
+    "CopycatCouplerBlueprintLinksMixin",
+		"GangwayBlueprintLinksMixin",
+    "BogeyTargetBlueprintLinksMixin",
+    "ProbeTargetBlueprintLinksMixin",
+		"PivotBlueprintLinksMixin",
+		"RollerBlueprintLinksMixin",
+		"TrackSwitchStateAccessor",
+		"TrackSwitchBlueprintMixin",
+"AutomaticCouplerOffsetMixin",
+		"DashPanelsElectricCouplerMixin",
+    "KnuckleLatchMixin",
+		"AutomaticCouplerGangwayRetryMixin",
+		"AutomaticCouplerEndpointsMixin",
+		"SimurailClipboardMixin",
+		"GangwayCollisionCursorMixin",
+		"GangwayFrameOffsetMixin",
+		"GangwayFrameBlockOffsetMixin",
+		"PhysicsBogeyBrakeMixin",
+		"PhysicsBogeyInertiaMixin",
+		"PhysicsBogeyRotationCenterMixin",
+		"PhysicsBogeyAxleAdhesionMixin",
+		"PhysicsBogeyWalschaertsWheelAngleMixin",
+		"PhysicsBogeyGoggleMixin",
+		"PhysicsBogeyMenuAccessor",
+		"BogeyMenuManagerFreeSelectionMixin",
+		"BogeySubtypeFreeGaugeMixin",
+		"PhysicsBogeySuspensionMixin",
+		"PhysicsBogeyRailJointMixin",
+		"PhysicsBogeyHideBaseMixin",
+		"PhysicsBogeyPasteInitMixin",
+		"ServerSubLevelBogeyRecoveryMixin",
+		"LevelChunkBogeyTickerInvoker",
+		"LevelBogeyTickerAccessor",
+		"PhysicsBogeyAxleRecoveryMixin",
+		"PhysicsBogeyStaleKineticMixin",
+		"KineticBlockEntityStaleBogeyMixin",
+		"RotationPropagatorRecursionMixin",
+		"OmiyaModelPreloadDistGuardMixin",
+		"SeatBlockEntityMixin",
+		"SeatBlockSitMixin",
+		"SeatBlockShapeMixin",
+		"DisplacedSeatCollisionsMixin",
+		"SableDisplacedSeatCollisionsMixin",
+		"SubLevelSeatBoundsMixin",
+		"SeatOutlineRayMixin",
+		"SeatRayTraversalMixin",
+		"SeatEntityOffsetMixin"
+	],
+	"client": [
+		"ClientChunkModelLightingMixin",
+		"CeePantographRendererMixin",
+		"CeePantographMovementRendererMixin",
+		"SeatUsePositionMixin",
+		"DashPanelSeatPickingMixin",
+		"VanillaSeatMeshMixin",
+		"OffsetBlockEntityRemovalMixin",
+		"AutomaticCouplerRendererOffsetMixin",
+    "CopycatKnuckleVisualMixin",
+		"CopycatKnuckleRendererMixin",
+		"AutomaticCouplerRendererModelOffsetMixin",
+		"AutomaticCouplerRendererGangwayOffsetMixin",
+		"AutomaticCouplerVisualOffsetMixin",
+		"GangwayFrameBlockRendererOffsetMixin",
+		"SodiumOffsetBlockRendererMixin",
+		"GangwayFrameRendererModelOffsetMixin",
+		"GangwayFrameRendererOffsetMixin",
+		"SableSubLevelMeshBuilderGangwayMixin",
+		"SableVanillaSingleSubLevelRenderDataOffsetMixin",
+		"FancySubLevelRenderDataAccessor",
+		"FancyRenderSectionAccessor",
+		"FancyCompiledSectionAccessor",
+		"SableFancySubLevelRenderDispatcherBeMixin",
+		"AbstractSimiScreenAccessor",
+		"ScreenAddRenderableWidgetInvoker",
+		"PhysicsBogeyRenderDistanceMixin",
+		"PhysicsBogeyOptionsScreenMixin"
+		,"PhysicsBogeyVisualFreeAxlesMixin"
+		,"PhysicsBogeyRenderSyncMixin"
+		,"PhysicsBogeyRendererFreeAxlesMixin"
+		,"ImportedBogeyKeepBerMixin"
+		,"PhysicsBogeyMenuPreviewFreeAxlesMixin"
+		,"PhysicsBogeyMenuNumericStepMixin"
+		,"PhysicsBogeyMenuBbModelMixin"
+		,"PhysicsBogeyMenuCameraMixin"
+		,"CouplerEditorCameraMixin"
+        ,"TrainShakeOptionsMixin"
+		,"PhysicsBogeyMovementSpeedAccessor"
+		,"PhysicsBogeyEffectsLockSparkMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

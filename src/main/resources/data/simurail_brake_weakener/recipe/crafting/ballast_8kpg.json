@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "N"
+  ],
+  "key": {
+    "N": {
+      "item": "minecraft:netherite_block"
+    }
+  },
+  "result": {
+    "id": "simurail_brake_weakener:ballast_8kpg",
+    "count": 1
+  }
+}
