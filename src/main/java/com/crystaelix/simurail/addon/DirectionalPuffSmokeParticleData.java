@@ -10,11 +10,16 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 
 /**
- * 定向白烟粒子数据包，复用气鸣烟囱贴图。
- * Directional white-puff particle payload using Railways chimney sprites.
+ * 定向烟雾批次，喷口速度和载体速度分开处理。
+ * Nozzle-relative motion and density of one smoke batch.
  */
 public record DirectionalPuffSmokeParticleData(double velocityX, double velocityY, double velocityZ,
-		double accelerationX, double accelerationY, double accelerationZ, double maximumDistance) implements ParticleOptions {
+		double accelerationX, double accelerationY, double accelerationZ, double maximumDistance, int density) implements ParticleOptions {
+
+	public DirectionalPuffSmokeParticleData(double velocityX, double velocityY, double velocityZ,
+			double accelerationX, double accelerationY, double accelerationZ, double maximumDistance) {
+		this(velocityX, velocityY, velocityZ, accelerationX, accelerationY, accelerationZ, maximumDistance, 1);
+	}
 
 	public static final MapCodec<DirectionalPuffSmokeParticleData> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
 			Codec.DOUBLE.fieldOf("velocity_x").forGetter(DirectionalPuffSmokeParticleData::velocityX),
@@ -23,7 +28,8 @@ public record DirectionalPuffSmokeParticleData(double velocityX, double velocity
 			Codec.DOUBLE.fieldOf("acceleration_x").forGetter(DirectionalPuffSmokeParticleData::accelerationX),
 			Codec.DOUBLE.fieldOf("acceleration_y").forGetter(DirectionalPuffSmokeParticleData::accelerationY),
 			Codec.DOUBLE.fieldOf("acceleration_z").forGetter(DirectionalPuffSmokeParticleData::accelerationZ),
-			Codec.DOUBLE.fieldOf("maximum_distance").forGetter(DirectionalPuffSmokeParticleData::maximumDistance))
+			Codec.DOUBLE.fieldOf("maximum_distance").forGetter(DirectionalPuffSmokeParticleData::maximumDistance),
+			Codec.intRange(1, 10).optionalFieldOf("density", 1).forGetter(DirectionalPuffSmokeParticleData::density))
 			.apply(instance, DirectionalPuffSmokeParticleData::new));
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, DirectionalPuffSmokeParticleData> STREAM_CODEC =
@@ -32,7 +38,7 @@ public record DirectionalPuffSmokeParticleData(double velocityX, double velocity
 				public DirectionalPuffSmokeParticleData decode(RegistryFriendlyByteBuf buffer) {
 					return new DirectionalPuffSmokeParticleData(
 							buffer.readDouble(), buffer.readDouble(), buffer.readDouble(),
-							buffer.readDouble(), buffer.readDouble(), buffer.readDouble(), buffer.readDouble());
+							buffer.readDouble(), buffer.readDouble(), buffer.readDouble(), buffer.readDouble(), buffer.readUnsignedByte());
 				}
 
 				@Override
@@ -44,6 +50,7 @@ public record DirectionalPuffSmokeParticleData(double velocityX, double velocity
 					buffer.writeDouble(data.accelerationY());
 					buffer.writeDouble(data.accelerationZ());
 					buffer.writeDouble(data.maximumDistance());
+					buffer.writeByte(data.density());
 				}
 			};
 

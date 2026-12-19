@@ -1,6 +1,6 @@
 modLoader = "javafml"
 loaderVersion = "[2,)"
-license = "MIT"
+license="GPL-3.0-only"
 
 [[mods]]
 	modId = "simurail_brake_weakener"

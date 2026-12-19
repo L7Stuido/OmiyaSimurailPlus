@@ -1,5 +1,7 @@
 package com.crystaelix.simurail.addon;
 
+import com.crystaelix.simurail.addon.network.CustomGangwayPacket;
+import com.crystaelix.simurail.addon.network.SteamWheelPacket;
 import com.crystaelix.simurail.addon.network.VerticalSuspensionStrengthPacket;
 import com.crystaelix.simurail.addon.network.AutomaticCouplerOffsetPacket;
 import com.crystaelix.simurail.addon.network.CouplerGangwayMenuPacket;
@@ -7,6 +9,7 @@ import com.crystaelix.simurail.addon.network.AutomaticCouplerOffsetSyncPacket;
 import com.crystaelix.simurail.addon.network.InertiaSizePacket;
 import com.crystaelix.simurail.addon.network.RailJointSettingsPacket;
 import com.crystaelix.simurail.addon.network.SmokeEmitterSettingsPacket;
+import com.crystaelix.simurail.addon.network.SmokeEmitterTransformPacket;
 import com.crystaelix.simurail.addon.network.GangwayFrameOffsetPacket;
 import com.crystaelix.simurail.addon.network.GangwayFrameOffsetSyncPacket;
 import com.crystaelix.simurail.addon.network.BbModelOfferPacket;
@@ -17,6 +20,8 @@ import com.crystaelix.simurail.addon.network.BbModelDownloadChunkPacket;
 import com.crystaelix.simurail.addon.network.SeatOffsetPacket;
 import com.crystaelix.simurail.addon.network.SeatOffsetSyncPacket;
 
+import com.crystaelix.simurail.addon.network.PantographModelPacket;
+import com.crystaelix.simurail.addon.network.PantographTransformPacket;
 import foundry.veil.api.network.VeilPacketManager;
 
 /**
@@ -30,17 +35,23 @@ public final class SimurailBrakeWeakenerPackets {
 	private SimurailBrakeWeakenerPackets() {}
 
 	public static void register() {
+		INSTANCE.registerClientbound(SteamWheelPacket.TYPE, SteamWheelPacket.CODEC, SteamWheelPacket::handle);
 		INSTANCE.registerClientbound(GangwayFrameOffsetSyncPacket.TYPE,
 				GangwayFrameOffsetSyncPacket.CODEC, GangwayFrameOffsetSyncPacket::handle);
 		INSTANCE.registerClientbound(AutomaticCouplerOffsetSyncPacket.TYPE,
 				AutomaticCouplerOffsetSyncPacket.CODEC, AutomaticCouplerOffsetSyncPacket::handle);
 		INSTANCE.registerClientbound(SeatOffsetSyncPacket.TYPE,
 				SeatOffsetSyncPacket.CODEC, SeatOffsetSyncPacket::handle);
+		INSTANCE.registerServerbound(CustomGangwayPacket.TYPE, CustomGangwayPacket.CODEC, CustomGangwayPacket::handle);
 		INSTANCE.registerServerbound(GangwayFrameOffsetPacket.TYPE,
 				GangwayFrameOffsetPacket.CODEC, GangwayFrameOffsetPacket::handle);
 		INSTANCE.registerServerbound(com.crystaelix.simurail.addon.network.CouplerUsePacket.TYPE,
 				com.crystaelix.simurail.addon.network.CouplerUsePacket.CODEC, com.crystaelix.simurail.addon.network.CouplerUsePacket::handle);
 		INSTANCE.registerServerbound(CouplerGangwayMenuPacket.TYPE, CouplerGangwayMenuPacket.CODEC, CouplerGangwayMenuPacket::handle);
+		if (net.neoforged.fml.ModList.get().isLoaded("electroenergetics")) {
+			INSTANCE.registerServerbound(PantographModelPacket.TYPE, PantographModelPacket.CODEC, PantographModelPacket::handle);
+			INSTANCE.registerServerbound(PantographTransformPacket.TYPE, PantographTransformPacket.CODEC, PantographTransformPacket::handle);
+		}
 		INSTANCE.registerServerbound(AutomaticCouplerOffsetPacket.TYPE,
 				AutomaticCouplerOffsetPacket.CODEC, AutomaticCouplerOffsetPacket::handle);
 		INSTANCE.registerServerbound(SeatOffsetPacket.TYPE,
@@ -53,6 +64,8 @@ public final class SimurailBrakeWeakenerPackets {
 				RailJointSettingsPacket.CODEC, RailJointSettingsPacket::handle);
 		INSTANCE.registerServerbound(SmokeEmitterSettingsPacket.TYPE,
 				SmokeEmitterSettingsPacket.CODEC, SmokeEmitterSettingsPacket::handle);
+		INSTANCE.registerServerbound(SmokeEmitterTransformPacket.TYPE,
+				SmokeEmitterTransformPacket.CODEC, SmokeEmitterTransformPacket::handle);
 		INSTANCE.registerServerbound(BbModelOfferPacket.TYPE,
 				BbModelOfferPacket.CODEC, BbModelOfferPacket::handle);
 		INSTANCE.registerServerbound(BbModelRequestPacket.TYPE,

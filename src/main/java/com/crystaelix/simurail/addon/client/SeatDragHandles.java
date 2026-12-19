@@ -1,13 +1,13 @@
 package com.crystaelix.simurail.addon.client;
 
-import com.crystaelix.simurail.addon.SeatOffset;
-import com.crystaelix.simurail.addon.SeatOffsetBlockEntity;
 import com.crystaelix.simurail.addon.SimurailBrakeWeakener;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.Direction.Axis;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -47,15 +47,14 @@ public final class SeatDragHandles {
     public static void capture(RenderLevelStageEvent event) {
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL
                 && Minecraft.getInstance().screen instanceof SeatOffsetScreen screen)
-            screen.handles.capture(event, screen);
+            screen.handles.capture(event, screen, screen.seat, new Vec3(.5, .22, .5), screen.draft());
     }
 
-    private void capture(RenderLevelStageEvent event, SeatOffsetScreen screen) {
-        remember(screen.draft());
-        SeatOffsetBlockEntity seat = screen.seat;
-        Vec3 local = Vec3.atLowerCornerOf(seat.getBlockPos()).add(.5,.22,.5).add(screen.draft());
+    void capture(RenderLevelStageEvent event, Screen screen, BlockEntity target, Vec3 pivot, Vec3 draft) {
+        remember(draft);
+        Vec3 local = Vec3.atLowerCornerOf(target.getBlockPos()).add(pivot).add(draft);
         var clip = new Matrix4f(event.getProjectionMatrix()).mul(event.getModelViewMatrix());
-        var sub = Sable.HELPER.getContainingClient(seat);
+        var sub = Sable.HELPER.getContainingClient(target);
         var pose = sub instanceof ClientSubLevel body ? body.renderPose(event.getPartialTick().getGameTimeDeltaPartialTick(false)) : null;
         Vector4f[] points = new Vector4f[4];
         for (int i=0; i<4; i++) {
@@ -100,14 +99,18 @@ public final class SeatDragHandles {
     void remember(Vec3 draft) {
         for (int i=0; i<3; i++) frameValues[i]=draft.get(Axis.values()[i]);
     }
-    boolean drag(SeatOffsetScreen screen, double x, double y, boolean fine) {
+    interface AxisSetter {
+        void set(int axis, double value);
+    }
+
+    boolean drag(AxisSetter setter, double x, double y, boolean fine) {
         if (grabbed < 0) return false;
         var h=handles[grabbed];
         if (h != null) {
             double value = frameValues[grabbed] + h.parameter(x,y) - grabOffset;
             if (Double.isFinite(value)) {
                 int units=fine ? 64 : 16;
-                screen.setAxis(grabbed, SeatOffset.clamp(Math.round(value*units)/(double)units));
+                setter.set(grabbed, Math.round(value*units)/(double)units);
             }
         }
         return true;

@@ -10,7 +10,7 @@ import net.minecraft.nbt.Tag;
 
 /** One bounded archive per model id, staged before becoming visible to download requests. */
 public final class BlueprintModelArchive {
-    public static final int MAX_TOTAL_BYTES = 12 * 1024 * 1024;
+    public static final int MAX_TOTAL_BYTES = 64 * 1024 * 1024;
     private BlueprintModelArchive() {}
 
     public static CompoundTag exportModels(Collection<String> ids, Path shared, Path local) throws IOException {
@@ -23,38 +23,52 @@ public final class BlueprintModelArchive {
             if (BbModelPackages.findBbmodel(dir) == null) dir = local.resolve(id);
             if (BbModelPackages.findBbmodel(dir) == null) throw new IOException("Missing model package for blueprint: " + id);
             byte[] bytes = BbModelPackages.zip(dir);
-            if (bytes.length > BbModelPackages.MAX_PACKAGE_BYTES) throw new IOException("Model package is too large: " + id);
+            if (bytes.length > BbModelPackages.MAX_ZIP_BYTES) throw new IOException("Model package is too large: " + id);
             total += bytes.length;
-            if (total > MAX_TOTAL_BYTES) throw new IOException("Blueprint model packages exceed 12 MiB");
+            if (total > MAX_TOTAL_BYTES) throw new IOException("Blueprint model packages exceed 64 MiB");
             models.putByteArray(id, bytes);
         }
         return models;
     }
 
     public static void installModels(CompoundTag models, Path directory) throws IOException {
+        install(models, directory.toAbsolutePath().normalize(), false);
+    }
+
+    public static synchronized void install(CompoundTag models, Path root, boolean verifyVersion) throws IOException {
+        if (models.isEmpty()) return;
         long total = 0;
         for (String id : models.getAllKeys()) {
             if (!BbModelPackages.isId(id) || !models.contains(id, Tag.TAG_BYTE_ARRAY))
                 throw new IOException("Invalid blueprint model package");
             total += models.getByteArray(id).length;
-            if (total > MAX_TOTAL_BYTES) throw new IOException("Blueprint model packages exceed 12 MiB");
+            if (total > MAX_TOTAL_BYTES) throw new IOException("Blueprint model packages exceed 64 MiB");
         }
-        Path root = directory.toAbsolutePath().normalize();
         Files.createDirectories(root);
-        for (String id : models.getAllKeys()) {
-            Path destination = root.resolve(id);
-            if (BbModelPackages.findBbmodel(destination) != null) continue;
-            if (Files.exists(destination)) throw new IOException("Incomplete model directory already exists: " + id);
-            Path staging = Files.createTempDirectory(root, ".blueprint-");
-            try {
-                BbModelPackages.unzip(models.getByteArray(id), staging);
-                Files.move(staging, destination);
-            } finally {
-                if (Files.exists(staging)) {
-                    try (var paths = Files.walk(staging)) {
-                        for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
-                    }
+        Path pending = Files.createTempDirectory(root, ".staging-");
+        try {
+            for (String id : models.getAllKeys()) {
+                Path target = root.resolve(id);
+                Path current = BbModelPackages.findBbmodel(target);
+                if (current != null) {
+                    if (verifyVersion && !BbModelPackages.matchesEmbedded(id, current))
+                        throw new IOException("model version conflict: " + id);
+                    continue;
                 }
+                if (Files.exists(target)) throw new IOException("incomplete model directory: " + id);
+                Path staged = pending.resolve(id);
+                BbModelPackages.unzip(models.getByteArray(id), staged);
+                Path model = BbModelPackages.findBbmodel(staged);
+                if (model == null || verifyVersion && !BbModelPackages.matchesEmbedded(id, model))
+                    throw new IOException("model content mismatch: " + id);
+            }
+            for (String id : models.getAllKeys()) {
+                Path staged = pending.resolve(id);
+                if (Files.exists(staged)) Files.move(staged, root.resolve(id));
+            }
+        } finally {
+            try (var paths = Files.walk(pending)) {
+                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
             }
         }
     }

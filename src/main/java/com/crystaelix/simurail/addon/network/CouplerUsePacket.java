@@ -20,10 +20,11 @@ public record CouplerUsePacket(BlockPos pos, CouplerSettings.Action action) impl
         boolean turn = action == CouplerSettings.Action.TURN;
         if (!(ctx.player() instanceof ServerPlayer player) || !player.mayBuild() || player.isSpectator()
                 || (!player.getMainHandItem().isEmpty() && !(turn && com.simibubi.create.AllItems.WRENCH.isIn(player.getMainHandItem())))
-                || turn != player.isShiftKeyDown()) return;
+                || (turn && !player.isShiftKeyDown())) return;
         var ray = player.pick(player.blockInteractionRange(),1,false);
         if (!(ray instanceof BlockHitResult hit) || hit.getType()!=HitResult.Type.BLOCK || !pos.equals(hit.getBlockPos())
                 || !(player.serverLevel().getBlockEntity(pos) instanceof com.crystaelix.simurail.content.automatic_coupler.AutomaticCoupler be)) return;
+        if (!turn && player.isShiftKeyDown() && !CouplerSettings.acceptsShiftedBase(be, action)) return;
         if (turn) {
             if (be instanceof AutomaticCouplerBlockEntity regular) CouplerSettings.turn(player,regular);
         } else if (be instanceof KnuckleLatch && CouplerSettings.actionAt(be, hit.getLocation()) == action) CouplerSettings.use(player,be,hit.getLocation());

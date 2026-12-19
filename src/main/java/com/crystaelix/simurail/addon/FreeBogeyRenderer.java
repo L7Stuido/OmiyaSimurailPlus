@@ -43,7 +43,7 @@ public final class FreeBogeyRenderer {
         try {
             Class<?> loader = Class.forName("com.crystaelix.simurail.addon.client.bbmodel.BbModelLibrary");
             var isRenderable = loader.getMethod("isRenderable", String.class);
-            var loadConfigured = loader.getMethod("loadConfiguredModels");
+            var loadConfigured = loader.getMethod("loadRequested", String.class);
             if(requested.isBlank()) return null;
             if((Boolean)isRenderable.invoke(null, requested)) {
                 offerShared(requested);
@@ -51,7 +51,7 @@ public final class FreeBogeyRenderer {
             }
             // A saved bogey can outlive the client session that imported its
             // model.  Load config-backed models lazily before giving up.
-            loadConfigured.invoke(null);
+            loadConfigured.invoke(null, requested);
             if((Boolean)isRenderable.invoke(null, requested)) {
                 offerShared(requested);
                 return requested;
@@ -165,10 +165,16 @@ public final class FreeBogeyRenderer {
             try {
                 applyModelTransform(data, pose);
                 String animation = FreeBogeyCompat.animationName(data);
+                Supplier<Matrix4f> bodyPose = bogey == null ? null : () -> BogeyLinkPose.bodyInBogey(bogey, partialTick);
+                if (bogey != null && bogey.getLevel() != null && SteamWheel.enabled(data)) {
+                    var frame = ((SteamWheel.Carrier)bogey).simurail$steamWheel().mounted(bogey, partialTick);
+                    var steam = loader.getMethod("renderSteamBogey", String.class, PoseStack.class, MultiBufferSource.class,
+                            int.class, int.class, String.class, SteamWheel.Frame.class, Supplier.class);
+                    return (boolean)steam.invoke(null, id, pose, buffers, light, overlay, animation, frame, bodyPose);
+                }
                 double time = FreeBogeyAnimationClock.sample(id, data, wheelAngle, 0.5);
                 var method = loader.getMethod(bogey == null ? "renderBogey" : "renderWorldBogey", String.class, PoseStack.class, MultiBufferSource.class,
                         int.class, int.class, String.class, double.class, Supplier.class);
-                Supplier<Matrix4f> bodyPose = bogey == null ? null : () -> BogeyLinkPose.bodyInBogey(bogey, partialTick);
                 Object rendered = method.invoke(null, id, pose, buffers, light, overlay, animation, time, bodyPose);
                 return !(rendered instanceof Boolean b) || b;
             }

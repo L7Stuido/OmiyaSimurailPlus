@@ -39,10 +39,8 @@ public final class CouplerTargets {
             var bounds = new BoundingBox3i(plot);
             for (var be : couplers) {
                 if (be.isRemoved() || Sable.HELPER.getContaining(be) != body) continue;
-                var delta=offset(be);
-                var base=be.getBlockState().getShape(be.getLevel(),be.getBlockPos()).bounds().move(be.getBlockPos())
-                        .move(delta);
-                var box=base.minmax(head((AutomaticCoupler)be));
+                var box = be.getBlockState().getShape(be.getLevel(), be.getBlockPos()).bounds().move(be.getBlockPos());
+                if (be instanceof AutomaticCoupler end) box = box.move(offset(be)).minmax(head(end));
                 bounds.expandTo(net.minecraft.util.Mth.floor(box.minX),net.minecraft.util.Mth.floor(box.minY),net.minecraft.util.Mth.floor(box.minZ));
                 bounds.expandTo(net.minecraft.util.Mth.ceil(box.maxX)-1,net.minecraft.util.Mth.ceil(box.maxY)-1,net.minecraft.util.Mth.ceil(box.maxZ)-1);
             }
@@ -103,12 +101,17 @@ public final class CouplerTargets {
             Iterable<? extends BlockEntity> candidates) {
         double distance = from.distanceToSqr(best.getType() == HitResult.Type.MISS ? to : best.getLocation());
         for (var be : candidates) {
-            if (!(be instanceof AutomaticCoupler coupler) || !(be instanceof KnuckleLatch) || be.isRemoved()) continue;
+            if (be.isRemoved()) continue;
             var pos = be.getBlockPos();
-            var delta = offset(be);
-            var base = be.getBlockState().getShape(level, pos).move(delta.x, delta.y, delta.z);
-            var bounds = head(coupler).move(-pos.getX(), -pos.getY(), -pos.getZ());
-            var hit = Shapes.or(base, Shapes.create(bounds)).clip(from, to, pos);
+            BlockHitResult hit;
+            if (be instanceof CustomGangwayBlockEntity gangway) {
+                hit = Shapes.create(gangway.floorBounds()).clip(from, to, pos);
+            } else if (be instanceof AutomaticCoupler coupler && be instanceof KnuckleLatch) {
+                var delta = offset(be);
+                var base = be.getBlockState().getShape(level, pos).move(delta.x, delta.y, delta.z);
+                var bounds = head(coupler).move(-pos.getX(), -pos.getY(), -pos.getZ());
+                hit = Shapes.or(base, Shapes.create(bounds)).clip(from, to, pos);
+            } else continue;
             if (hit == null) continue;
             double hitDistance = from.distanceToSqr(hit.getLocation());
             if (hitDistance < distance) {

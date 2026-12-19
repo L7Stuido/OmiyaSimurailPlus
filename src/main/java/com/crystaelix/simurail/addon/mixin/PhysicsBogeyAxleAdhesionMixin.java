@@ -1,5 +1,6 @@
 package com.crystaelix.simurail.addon.mixin;
 
+import com.crystaelix.simurail.addon.BogeyPhysicsStep;
 import com.crystaelix.simurail.addon.PhysicsBogeyRailJoint;
 import com.crystaelix.simurail.addon.RailJointKeys;
 import com.crystaelix.simurail.addon.SimurailBrakeWeakenerConfig;
@@ -21,7 +22,6 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.ryanhcode.sable.api.physics.mass.MassData;
-import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 
 /**
@@ -50,6 +50,12 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 	@Unique private double simurail$adhesionTimeStep;
 	@Unique private double simurail$tractionRequestImpulse;
 	@Unique private double simurail$tractionRequestDirection;
+	// Local to one limitBrakeAndTraction invocation. DP hooks both the
+	// coefficient and resistance helpers by descriptor.
+	@Unique private double simurail$loadMass;
+	@Unique private double simurail$normalGravity;
+	@Unique private int simurail$loadAxles;
+	@Unique private double simurail$loadPerAxle;
 	@Unique private final Vector3d simurail$bodyPointVelocity = new Vector3d();
 	@Unique private final Vector3d simurail$bodyPointOffset = new Vector3d();
 	@Unique private final Vector3d simurail$bodyAngularVelocity = new Vector3d();
@@ -126,8 +132,16 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 		}
 
 		try {
+			// Only exact zero is invariant under rotation. Keep sampling even
+			// the slowest roll, moving rails and rotation around a fixed center.
+			boolean fixedTrack = simurail$isZero(globalTrackVel);
+			boolean rotating = simurail$isFiniteVector(subLevel.latestAngularVelocity)
+					&& !simurail$isZero(subLevel.latestAngularVelocity);
+			simurail$trackPointSpeed = 0;
+			if(fixedTrack && !rotating && simurail$isZero(subLevel.latestLinearVelocity)) return 0;
+
 			simurail$bodyPointVelocity.set(subLevel.latestLinearVelocity);
-			if(simurail$isFiniteVector(subLevel.latestAngularVelocity)
+			if(rotating
 					&& simurail$isFiniteVector(subLevel.logicalPose().position())) {
 				simurail$bodyPointOffset.set(globalAxleFrame.position).sub(subLevel.logicalPose().position());
 				simurail$bodyAngularVelocity.set(subLevel.latestAngularVelocity);
@@ -137,10 +151,12 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 				}
 			}
 
-			simurail$localTrackVelocity.set(globalTrackVel);
-			subLevel.logicalPose().transformNormalInverse(simurail$localTrackVelocity);
-			simurail$trackPointSpeed = simurail$localTrackVelocity.dot(bogeyForceFrame.direction);
-			simurail$bodyPointVelocity.sub(globalTrackVel);
+			if(!fixedTrack) {
+				simurail$localTrackVelocity.set(globalTrackVel);
+				subLevel.logicalPose().transformNormalInverse(simurail$localTrackVelocity);
+				simurail$trackPointSpeed = simurail$localTrackVelocity.dot(bogeyForceFrame.direction);
+				simurail$bodyPointVelocity.sub(globalTrackVel);
+			}
 			subLevel.logicalPose().transformNormalInverse(simurail$bodyPointVelocity,
 					simurail$localRelativeVelocity);
 			double pointSpeed = simurail$localRelativeVelocity.dot(bogeyForceFrame.direction);
@@ -200,9 +216,9 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 			return requestedBrake;
 		}
 
-		double peakImpulse = simurail$adhesionImpulse(SimurailBrakeWeakenerConfig.RAIL_ADHESION_PEAK.get());
-		double slidingImpulse = simurail$adhesionImpulse(SimurailBrakeWeakenerConfig.RAIL_ADHESION_SLIDING.get());
-		if(!SimurailBrakeWeakenerConfig.ADDON_ADHESION_LIMITER_ENABLED.get()) {
+		boolean limit = SimurailBrakeWeakenerConfig.ADDON_ADHESION_LIMITER_ENABLED.get();
+		if(limit || speed != 0) simurail$prepareAxleLoad();
+		if(!limit) {
 			simurail$addRunningResistance(queuedTractionForce);
 			if(bogey instanceof PhysicsBogeyTelemetry telemetry) {
 				telemetry.simurail$recordAdhesionTelemetry(simurail$tractionRequestImpulse,
@@ -210,20 +226,24 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 			}
 			return requestedBrake;
 		}
+		double peakImpulse = simurail$adhesionImpulse(SimurailBrakeWeakenerConfig.RAIL_ADHESION_PEAK.get());
 		double requestedBrakeImpulse = brakeForce.length();
 		if(!Double.isFinite(requestedBrakeImpulse) || requestedBrakeImpulse < 0 || !Double.isFinite(peakImpulse)
 				|| peakImpulse <= 0) {
 			return requestedBrake;
-		}
-		if(!Double.isFinite(slidingImpulse) || slidingImpulse <= 0) {
-			slidingImpulse = peakImpulse;
 		}
 
 		double requestedTotal = simurail$tractionRequestImpulse + requestedBrakeImpulse;
 		if(!Double.isFinite(requestedTotal)) {
 			return requestedBrake;
 		}
-		double adhesionLimit = requestedTotal > peakImpulse ? Math.min(peakImpulse, slidingImpulse) : peakImpulse;
+		double adhesionLimit = peakImpulse;
+		if(requestedTotal > peakImpulse) {
+			double slidingImpulse = simurail$adhesionImpulse(SimurailBrakeWeakenerConfig.RAIL_ADHESION_SLIDING.get());
+			if(Double.isFinite(slidingImpulse) && slidingImpulse > 0) {
+				adhesionLimit = Math.min(peakImpulse, slidingImpulse);
+			}
+		}
 
 		double tractionImpulse = Math.min(simurail$tractionRequestImpulse, adhesionLimit);
 		double brakeImpulse = Math.min(requestedBrakeImpulse, Math.max(0, adhesionLimit - tractionImpulse));
@@ -236,7 +256,7 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 		if(bogey instanceof PhysicsBogeyTelemetry telemetry) {
 			telemetry.simurail$recordAdhesionTelemetry(simurail$tractionRequestImpulse,
 					queuedTractionForce.length(), queuedBrakeForce.length(), adhesionLimit,
-					simurail$normalLoad(), requestedTotal > peakImpulse, wheelSpin, wheelLock, visualSpeed);
+					simurail$loadPerAxle, requestedTotal > peakImpulse, wheelSpin, wheelLock, visualSpeed);
 		}
 		return queuedBrakeForce;
 	}
@@ -325,25 +345,26 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 	}
 
 	@Unique
-	private double simurail$normalLoad() {
+	private void simurail$prepareAxleLoad() {
+		simurail$loadMass = 0;
+		simurail$loadPerAxle = 0;
 		try {
-			MassData massData = simurail$adhesionSubLevel == null ? null : simurail$adhesionSubLevel.getMassTracker();
-			if(massData == null || !Double.isFinite(massData.getMass()) || massData.getMass() <= 0
-					|| bogeyForceFrame == null || !simurail$isFiniteVector(bogeyForceFrame.vertical)) {
-				return 0;
-			}
-			Vector3d gravity = DimensionPhysicsData.getGravity(simurail$adhesionSubLevel.getLevel());
-			if(!simurail$isFiniteVector(gravity)) {
-				return 0;
-			}
-			double normalGravity = Math.abs(gravity.dot(bogeyForceFrame.vertical));
-			int axleCount = simurail$axleCount();
-			double normalLoad = massData.getMass() * normalGravity / axleCount;
-			return Double.isFinite(normalLoad) && normalLoad > 0 ? normalLoad : 0;
+			var body = (BogeyPhysicsStep)simurail$adhesionSubLevel;
+			double mass = body.simurail$bodyMass();
+			if(!Double.isFinite(mass) || mass <= 0 || bogeyForceFrame == null
+					|| !simurail$isFiniteVector(bogeyForceFrame.vertical)) return;
+			Vector3dc gravity = body.simurail$bodyGravity();
+			if(!simurail$isFiniteVector(gravity)) return;
+
+			// Contacts in the same body need not share a normal or bogey group.
+			simurail$normalGravity = Math.abs(gravity.dot(bogeyForceFrame.vertical));
+			simurail$loadAxles = simurail$axleCount();
+			simurail$loadMass = mass;
+			double load = mass * simurail$normalGravity / simurail$loadAxles;
+			if(Double.isFinite(load) && load > 0) simurail$loadPerAxle = load;
 		}
 		catch(RuntimeException ignored) {
 			// Sable can briefly invalidate a sub-level while a train is unloaded.
-			return 0;
 		}
 	}
 
@@ -353,7 +374,7 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 			return 0;
 		}
 
-		double normalLoadPerAxle = simurail$normalLoad();
+		double normalLoadPerAxle = simurail$loadPerAxle;
 		double conditionMultiplier = SimurailBrakeWeakenerConfig.RAIL_CONDITION_MULTIPLIER.get();
 		if(normalLoadPerAxle <= 0 || !Double.isFinite(coefficient) || coefficient < 0
 				|| !Double.isFinite(conditionMultiplier) || conditionMultiplier < 0) {
@@ -367,25 +388,11 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 	@Unique
 	private void simurail$addRunningResistance(Vector3d tractionForce) {
 		try {
-			if(tractionForce == null || simurail$adhesionSubLevel == null || simurail$adhesionTimeStep <= 0
-					|| !Double.isFinite(speed) || speed == 0 || bogeyForceFrame == null
-					|| !simurail$isFiniteVector(bogeyForceFrame.direction)
-					|| !simurail$isFiniteVector(bogeyForceFrame.vertical)) {
-				return;
-			}
-
-			MassData massData = simurail$adhesionSubLevel.getMassTracker();
-			if(massData == null || !Double.isFinite(massData.getMass()) || massData.getMass() <= 0) {
-				return;
-			}
-
-			Vector3d gravity = DimensionPhysicsData.getGravity(simurail$adhesionSubLevel.getLevel());
-			if(!simurail$isFiniteVector(gravity)) {
-				return;
-			}
-			double normalGravity = Math.abs(gravity.dot(bogeyForceFrame.vertical));
-			int axleCount = simurail$axleCount();
-			double massPerAxle = massData.getMass() / axleCount;
+			if(speed == 0 || !Double.isFinite(speed) || simurail$loadMass <= 0
+					|| !simurail$isFiniteVector(bogeyForceFrame.direction)) return;
+			int axleCount = simurail$loadAxles;
+			double massPerAxle = simurail$loadMass / axleCount;
+			double normalGravity = simurail$normalGravity;
 			double rollingCoefficient = SimurailBrakeWeakenerConfig.ROLLING_RESISTANCE.get();
 			double aerodynamicCoefficient = SimurailBrakeWeakenerConfig.AERODYNAMIC_DRAG.get();
 			double fadeSpeed = SimurailBrakeWeakenerConfig.LOW_SPEED_RESISTANCE_FADE_SPEED.get();
@@ -440,8 +447,7 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 				return brakeImpulse;
 			}
 
-			int axleCount = simurail$axleCount();
-			double speedShare = Math.abs(speed) * stopFactor / axleCount;
+			double speedShare = Math.abs(speed) * stopFactor / simurail$loadAxles;
 			double safeImpulse = speedShare / inverseMass;
 			if(!Double.isFinite(safeImpulse) || safeImpulse < 0) {
 				return brakeImpulse;
@@ -472,6 +478,11 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 	}
 
 	@Unique
+	private static boolean simurail$isZero(Vector3dc vector) {
+		return vector.x() == 0 && vector.y() == 0 && vector.z() == 0;
+	}
+
+	@Unique
 	private static boolean simurail$isFiniteVector(Vector3dc vector) {
 		return vector != null && Double.isFinite(vector.x()) && Double.isFinite(vector.y())
 				&& Double.isFinite(vector.z());
@@ -480,10 +491,9 @@ public abstract class PhysicsBogeyAxleAdhesionMixin {
 	@Unique
 	private int simurail$axleCount() {
 		try {
-			if(bogey == null || bogey.getGroup() == null || bogey.getGroup().bogeys == null) {
-				return 1;
-			}
-			return Math.max(1, bogey.getGroup().bogeys.size() * 2);
+			var group = bogey == null ? null : bogey.getGroup();
+			if(group == null || group.bogeys == null) return 1;
+			return Math.max(1, group.bogeys.size() * 2);
 		}
 		catch(RuntimeException ignored) {
 			return 1;

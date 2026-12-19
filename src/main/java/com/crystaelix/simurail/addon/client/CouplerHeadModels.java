@@ -32,6 +32,7 @@ public final class CouplerHeadModels {
         return PartialModel.of(SimurailBrakeWeakener.id("block/coupler/"+name));
     }
     private static void draw(PartialModel part, PoseStack pose, VertexConsumer vertices, int color, int light, int overlay) {
+        if (part == null || part.get() == null) return;
         CachedBuffers.partial(part, Blocks.AIR.defaultBlockState()).color(color).light(light).overlay(overlay).renderInto(pose,vertices);
     }
     /** Pose origin is the active mating plane. +X points away from the vehicle. */
@@ -41,7 +42,7 @@ public final class CouplerHeadModels {
         var skin = settings.simurail$equipment();
         int color = settings.simurail$color();
         if (!skin.model().isEmpty()) {
-            BbModelLibrary.loadConfiguredModels();
+            BbModelLibrary.loadRequested(skin.model());
             if (!BbModelLibrary.isRenderable(skin.model())) {
                 BbModelClientSync.request(skin.model());
                 return;

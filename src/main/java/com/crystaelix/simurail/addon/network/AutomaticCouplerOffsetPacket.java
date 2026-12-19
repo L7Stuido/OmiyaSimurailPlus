@@ -15,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import com.crystaelix.simurail.addon.CouplerSettings;
+import com.crystaelix.simurail.addon.CouplerBuffer;
 import com.crystaelix.simurail.addon.CouplerEquipment;
 import net.minecraft.resources.ResourceLocation;
 
@@ -22,18 +23,20 @@ import net.minecraft.resources.ResourceLocation;
  * C→S：保存车钩偏移。
  * Client-to-server coupler offset save.
  */
-public record AutomaticCouplerOffsetPacket(BlockPos pos, double x, double y, double z, ResourceLocation appearance, int length, CouplerEquipment equipment) implements CustomPacketPayload {
+public record AutomaticCouplerOffsetPacket(BlockPos pos, double x, double y, double z, ResourceLocation appearance, int length, CouplerEquipment equipment, CouplerBuffer buffer) implements CustomPacketPayload {
 
 	public static final Type<AutomaticCouplerOffsetPacket> TYPE = new Type<>(
-SimurailBrakeWeakener.id("automatic_coupler_settings_v2"));
+SimurailBrakeWeakener.id("automatic_coupler_settings_v3"));
 	public static final StreamCodec<ByteBuf, AutomaticCouplerOffsetPacket> CODEC = StreamCodec.of((buf, p) -> {
 		BlockPos.STREAM_CODEC.encode(buf,p.pos());
 		buf.writeDouble(p.x()).writeDouble(p.y()).writeDouble(p.z());
 		ResourceLocation.STREAM_CODEC.encode(buf,p.appearance());
 		ByteBufCodecs.VAR_INT.encode(buf,p.length());
 		CouplerEquipment.CODEC.encode(buf,p.equipment());
+		buf.writeShort(p.buffer().travel()).writeShort(p.buffer().frequency()).writeShort(p.buffer().damping());
 	}, buf -> new AutomaticCouplerOffsetPacket(BlockPos.STREAM_CODEC.decode(buf),buf.readDouble(),buf.readDouble(),buf.readDouble(),
-			ResourceLocation.STREAM_CODEC.decode(buf),ByteBufCodecs.VAR_INT.decode(buf),CouplerEquipment.CODEC.decode(buf)));
+			ResourceLocation.STREAM_CODEC.decode(buf),ByteBufCodecs.VAR_INT.decode(buf),CouplerEquipment.CODEC.decode(buf),
+			new CouplerBuffer(buf.readShort(), buf.readShort(), buf.readShort())));
 
 	@Override
 	public Type<AutomaticCouplerOffsetPacket> type() {
@@ -51,6 +54,7 @@ SimurailBrakeWeakener.id("automatic_coupler_settings_v2"));
 				&& coupler instanceof AutomaticCouplerOffset offset && !coupler.isRemoved()
 				&& Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)) {
 			offset.simurail$equipment(equipment);
+			offset.simurail$buffer(buffer);
 			CouplerSettings.apply(coupler, appearance, length);
 			offset.simurail$setCouplerOffset(
 					AutomaticCouplerOffset.clamp(x), AutomaticCouplerOffset.clamp(y),

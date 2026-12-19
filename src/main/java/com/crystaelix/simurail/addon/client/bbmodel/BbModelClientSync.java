@@ -3,6 +3,9 @@ package com.crystaelix.simurail.addon.client.bbmodel;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.WeakHashMap;
+import com.crystaelix.simurail.addon.PantographAppearance;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,12 +31,42 @@ public final class BbModelClientSync {
 	private static final ArrayDeque<BbModelUploadChunkPacket> uploads = new ArrayDeque<>();
 	private static final Map<String, Incoming> downloads = new HashMap<>();
 
+	private static final Map<BlockEntity, Boolean> bows = new WeakHashMap<>();
+
 	private BbModelClientSync() {}
+
+	// Initial Sable NBT can precede setLevel. Check the final occupant on a client
+	// tick, independent of whether the roof currently enters the render frustum.
+	public static void trackBow(BlockEntity be) {
+		if (be.getLevel() != null && !be.getLevel().isClientSide()) return;
+		synchronized (bows) {
+			bows.put(be, true);
+		}
+	}
+
+	private static void checkBows() {
+		var level = Minecraft.getInstance().level;
+		if (level == null || level.getGameTime() % 5 != 0) return;
+		synchronized (bows) {
+			bows.keySet().removeIf(be -> {
+				if (be.isRemoved()) return true;
+				if (be.getLevel() == null) return false;
+				if (be.getLevel() != level) return true;
+				if (level.getBlockEntity(be.getBlockPos()) != be) return false;
+				var id = ((PantographAppearance)be).simurail$modelId();
+				if (id.isEmpty()) return true;
+				BbModelLibrary.loadRequested(id);
+				if (BbModelLibrary.isRenderable(id)) return true;
+				request(id);
+				return false;
+			});
+		}
+	}
 
 	/** 会话内每个 id 只 offer 一次。 / Offer each id at most once per connection. */
 	public static void offer(String id) {
-		if(!connected() || !BbModelPackages.isId(id) || !offered.add(id)) return;
-		if(!BbModelLibrary.hasConfiguredPackage(id)) return;
+		if(!connected() || !BbModelPackages.isId(id) || offered.contains(id)) return;
+		if(!BbModelLibrary.hasConfiguredPackage(id) || !offered.add(id)) return;
 		VeilPacketManager.server().sendPacket(new BbModelOfferPacket(id));
 	}
 
@@ -44,6 +77,7 @@ public final class BbModelClientSync {
 		Long last = requestedAt.get(id);
 		if(last != null && now - last < REQUEST_COOLDOWN_MS) return;
 		requestedAt.put(id, now);
+		com.mojang.logging.LogUtils.getLogger().debug("Requesting OSP model {}", id);
 		VeilPacketManager.server().sendPacket(new BbModelRequestPacket(id));
 	}
 
@@ -58,13 +92,14 @@ public final class BbModelClientSync {
 		catch(IOException | RuntimeException ignored) { }
 	}
 
-	public static void onDownloadChunk(String id, int index, int total, byte[] data) {
+	public static void onDownloadChunk(String id, String hash, int index, int total, byte[] data) {
 		if(!BbModelPackages.isId(id) || data == null) return;
-		if(total <= 0 || total > 512 || index < 0 || index >= total) return;
+		if(total <= 0 || total > BbModelPackages.MAX_CHUNKS || index < 0 || index >= total) return;
 		if(data.length == 0 || data.length > BbModelPackages.CHUNK_BYTES) return;
 		Incoming session = downloads.get(id);
-		if(session == null || session.total != total) {
-			session = new Incoming(total);
+		if (hash.length() != 64 || !requestedAt.containsKey(id)) return;
+		if (session == null || session.total != total || !session.hash.equals(hash) || index == 0 && session.parts[0] != null) {
+			session = new Incoming(total, hash);
 			downloads.put(id, session);
 		}
 		if(session.parts[index] == null) {
@@ -74,10 +109,14 @@ public final class BbModelClientSync {
 		if(session.received < session.total) return;
 		downloads.remove(id);
 		try {
-			BbModelLibrary.installConfiguredPackage(id, BbModelPackages.join(session.parts));
+			byte[] zip = BbModelPackages.join(session.parts);
+			if (!BbModelPackages.sha256(zip).equals(hash)) throw new IOException("model digest mismatch");
+			BbModelLibrary.installConfiguredPackage(id, zip);
 			requestedAt.remove(id);
 		}
-		catch(IOException | RuntimeException ignored) { }
+		catch(IOException | RuntimeException ex) {
+			com.mojang.logging.LogUtils.getLogger().warn("Unable to install OSP model {}", id, ex);
+		}
 	}
 
 	public static void tick() {
@@ -85,12 +124,14 @@ public final class BbModelClientSync {
 			reset();
 			return;
 		}
+		checkBows();
 		for(int i = 0; i < CHUNKS_PER_TICK && !uploads.isEmpty(); i++) {
 			VeilPacketManager.server().sendPacket(uploads.removeFirst());
 		}
 	}
 
 	public static void reset() {
+		synchronized (bows) { bows.clear(); }
 		offered.clear();
 		requestedAt.clear();
 		uploads.clear();
@@ -107,7 +148,10 @@ public final class BbModelClientSync {
 		private final byte[][] parts;
 		private int received;
 
-		private Incoming(int total) {
+		private final String hash;
+
+		private Incoming(int total, String hash) {
+			this.hash = hash;
 			this.total = total;
 			this.parts = new byte[total][];
 		}

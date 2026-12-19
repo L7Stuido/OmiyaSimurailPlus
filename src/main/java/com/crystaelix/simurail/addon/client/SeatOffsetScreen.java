@@ -67,7 +67,7 @@ public final class SeatOffsetScreen extends Screen {
         return super.mouseClicked(x,y,button);
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
-        return button==0 && handles.drag(this,x,y,hasShiftDown()) || super.mouseDragged(x,y,button,dx,dy);
+        return button==0 && handles.drag(this::setAxis,x,y,hasShiftDown()) || super.mouseDragged(x,y,button,dx,dy);
     }
     @Override public boolean mouseReleased(double x,double y,int button) {
         return button==0 && handles.release() || super.mouseReleased(x,y,button);

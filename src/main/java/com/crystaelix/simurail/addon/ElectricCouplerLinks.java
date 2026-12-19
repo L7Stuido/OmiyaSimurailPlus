@@ -24,6 +24,7 @@ public final class ElectricCouplerLinks {
         for (var a : CONTACTS) {
             var pos = a.getCouplerPartner();
             if (a.getLevel()!=level || a.isRemoved() || pos==null || !level.hasChunkAt(pos)
+                    || !level.hasChunkAt(a.getBlockPos()) || level.getBlockEntity(a.getBlockPos()) != a
                     || !(level.getBlockEntity(pos) instanceof AutomaticCouplerBlockEntity b) || !connected(a,b)) continue;
             var first = Sable.HELPER.getContaining(a);
             var second = Sable.HELPER.getContaining(b);

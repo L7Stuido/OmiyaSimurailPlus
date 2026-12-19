@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.joml.Vector3d;
 
+import com.crystaelix.simurail.addon.compat.DriveBySableSmokeInput;
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyBlockEntity;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
@@ -22,7 +23,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -31,8 +31,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * 按红石或行驶里程喷气鸣烟囱粒子。
- * Emits Railways chimney puffs from redstone or distance travelled.
+ * 按红石、DriveBySable 线缆信号或行驶里程触发排烟。
+ * Emit one smoke batch per active pulse and tick.
  */
 public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements MenuProvider {
 
@@ -54,6 +54,11 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	private static final double SPEED_STEP = 0.01D;
 	private static final Set<SmokeEmitterBlockEntity> LOADED_EMITTERS = ConcurrentHashMap.newKeySet();
 
+	public static Iterable<SmokeEmitterBlockEntity> loadedEmitters() {
+		return java.util.Collections.unmodifiableSet(LOADED_EMITTERS);
+	}
+
+	private SmokeEmitterTransform transform = SmokeEmitterTransform.ZERO;
 	private int maximumDistance = 6;
 	private int density = 4;
 	private int emissionAcceleration = 4;
@@ -62,6 +67,17 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	private double automaticMetresSinceBurst;
 	private boolean automaticWasRunning;
 	private boolean pairedAutomaticModeActive;
+	private boolean fourBeat;
+	private net.minecraft.core.BlockPos driverPos;
+
+	public boolean fourBeat() { return fourBeat; }
+
+	public void setFourBeat(boolean enabled) {
+		fourBeat = enabled && isAutomatic();
+		resetAutomaticBursts();
+		setChanged();
+		sendData();
+	}
 
 	public SmokeEmitterBlockEntity(BlockPos pos, BlockState state) {
 		super(SimurailBrakeWeakenerBlocks.SMOKE_EMITTER.get(), pos, state);
@@ -78,7 +94,8 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 			return;
 		}
 
-		boolean powered = level.hasNeighborSignal(worldPosition);
+		boolean powered = DriveBySableSmokeInput.isPowered(level, worldPosition)
+				|| level.hasNeighborSignal(worldPosition);
 		if (!isAutomatic()) {
 			resetAutomaticBursts();
 			if (powered) {
@@ -95,6 +112,10 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 			return;
 		}
 
+		if (fourBeat) {
+			if (Sable.HELPER.getContaining(this) instanceof ServerSubLevel body) emitExhaust(body);
+			return;
+		}
 		double speed = getPhysicsBogeySpeed();
 		if (speed < STOPPED_SPEED) {
 			resetAutomaticBursts();
@@ -176,6 +197,32 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 		}
 	}
 
+	private boolean isDriver(PhysicsBogeyBlockEntity bogey, ServerSubLevel body) {
+		return !bogey.isRemoved() && Sable.HELPER.getContaining(bogey) == body
+				&& bogey.getOptions() != null && bogey.getOptions().type != null
+				&& SteamWheel.driver(bogey.getOptions().type.extra());
+	}
+
+	private void emitExhaust(ServerSubLevel body) {
+		PhysicsBogeyBlockEntity driver = null;
+		if (driverPos != null && level.hasChunkAt(driverPos)
+				&& level.getBlockEntity(driverPos) instanceof PhysicsBogeyBlockEntity cached && isDriver(cached, body)) {
+			driver = cached;
+		} else {
+			for (var actor : body.getPlot().getBlockEntityActors()) {
+				if (actor instanceof PhysicsBogeyBlockEntity bogey && isDriver(bogey, body)) {
+					driver = bogey;
+					driverPos = bogey.getBlockPos();
+					break;
+				}
+			}
+		}
+		if (driver == null) return;
+		var motion = ((SteamWheel.Carrier)driver).simurail$steamWheel();
+		motion.update(driver);
+		for (int i = 0; i < motion.beats(); i++) emitSmoke(Math.max(1, (int)Math.round(density * motion.exhaust())));
+	}
+
 	private void startAutomaticBurst(long gameTime) {
 		if (automaticBurstEndTicks.size() < MAX_AUTOMATIC_ACTIVE_BURSTS) {
 			automaticBurstEndTicks.addLast(gameTime + AUTOMATIC_BURST_TICKS);
@@ -252,6 +299,22 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 		super.invalidate();
 	}
 
+	public SmokeEmitterTransform transform() {
+		return transform;
+	}
+
+	public void setTransform(SmokeEmitterTransform next) {
+		if (transform.equals(next)) return;
+		transform = next;
+		setChanged();
+		sendData();
+	}
+
+	@Override
+	protected net.minecraft.world.phys.AABB createRenderBoundingBox() {
+		return new net.minecraft.world.phys.AABB(worldPosition).inflate(3.5);
+	}
+
 	public int getMaximumDistance() {
 		return maximumDistance;
 	}
@@ -313,17 +376,18 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 		return Double.isFinite(speed) ? speed : 0.0D;
 	}
 
-	private void emitSmoke() {
+	private void emitSmoke() { emitSmoke(density); }
+
+	private void emitSmoke(int particleCount) {
 		if (!(level instanceof ServerLevel serverLevel)) {
 			return;
 		}
 
 		Direction facing = getBlockState().getValue(SmokeEmitterBlock.FACING);
-		Vector3d origin = new Vector3d(worldPosition.getX() + 0.5D + facing.getStepX() * 0.55D,
-				worldPosition.getY() + 0.5D + facing.getStepY() * 0.55D,
-				worldPosition.getZ() + 0.5D + facing.getStepZ() * 0.55D);
-		Vector3d direction = new Vector3d(facing.getStepX(), facing.getStepY(), facing.getStepZ());
+		Vector3d direction = transform.direction(facing);
+		Vector3d origin = transform.nozzle(worldPosition, direction);
 		ServerLevel particleLevel = serverLevel;
+		Vector3d carrier = new Vector3d();
 
 		if (Sable.HELPER.getContaining(this) instanceof ServerSubLevel subLevel) {
 			if (subLevel.isRemoved()) {
@@ -333,6 +397,11 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 			}
 			subLevel.logicalPose().transformPosition(origin);
 			subLevel.logicalPose().transformNormal(direction);
+			// Rigid-body point velocity at the nozzle, converted from blocks/second to blocks/tick.
+			Vector3d arm = new Vector3d(origin).sub(subLevel.logicalPose().position());
+			subLevel.latestAngularVelocity.cross(arm, carrier);
+			carrier.add(subLevel.latestLinearVelocity).div(TICKS_PER_SECOND);
+			if (!carrier.isFinite()) carrier.zero();
 			ServerLevel resolvedLevel = subLevel.getLevel();
 			if (resolvedLevel == null) {
 				// A sub-level can briefly be detached while a plot is restored or
@@ -341,50 +410,22 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 			}
 			particleLevel = resolvedLevel;
 		}
-		if (direction.lengthSquared() < 1.0E-8D) {
+		if (!origin.isFinite() || !direction.isFinite() || direction.lengthSquared() < 1.0E-8D) {
 			return;
 		}
 		direction.normalize();
 
-		Vector3d firstPerpendicular = perpendicularTo(direction);
-		Vector3d secondPerpendicular = new Vector3d(direction).cross(firstPerpendicular).normalize();
-		RandomSource random = particleLevel.getRandom();
-		// Railways' original puff factory only consumes its vertical velocity.
-		// The custom directional variant retains its original animation while
-		// supplying an explicit all-axis nozzle velocity and acceleration.
-		double initialSpeed = emissionSpeed * SPEED_STEP;
+		double speed = emissionSpeed * SPEED_STEP;
 		double acceleration = emissionAcceleration * ACCELERATION_STEP;
-		for (int i = 0; i < density; i++) {
-			double lateralA = random.nextGaussian() * 0.09D;
-			double lateralB = random.nextGaussian() * 0.09D;
-			Vector3d position = new Vector3d(origin).fma(lateralA, firstPerpendicular).fma(lateralB, secondPerpendicular);
-			Vector3d velocity = new Vector3d(direction).mul(initialSpeed)
-					.fma(random.nextGaussian() * 0.018D, firstPerpendicular)
-					.fma(random.nextGaussian() * 0.018D, secondPerpendicular);
-			Vector3d directionalAcceleration = new Vector3d(direction).mul(acceleration);
-			DirectionalPuffSmokeParticleData particle = new DirectionalPuffSmokeParticleData(
-					velocity.x, velocity.y, velocity.z,
-					directionalAcceleration.x, directionalAcceleration.y, directionalAcceleration.z, maximumDistance);
-			// Use the long-distance packet so the server broadcasts smoke to players
-			// within the vanilla extended particle range (256 blocks) instead of the
-			// normal short-range particle radius.
-			// ServerLevel's player-targeted overload dereferences the target while
-			// constructing the packet.  A Sable sub-level can legitimately have no
-			// resolved target during plot restoration or a dimension transition, so
-			// never pass null; broadcast once per current player instead.
-			for (ServerPlayer player : particleLevel.players()) {
-				if (player == null || player.isRemoved() || !player.isAlive()) {
-					continue;
-				}
-				particleLevel.sendParticles(player, particle, true,
-						position.x, position.y, position.z, 0, 0.0D, 0.0D, 0.0D, 0.0D);
-			}
+		var batch = new DirectionalPuffSmokeParticleData(direction.x * speed, direction.y * speed, direction.z * speed,
+				direction.x * acceleration, direction.y * acceleration, direction.z * acceleration, maximumDistance, particleCount);
+		// Vanilla count zero passes the three offsets as a velocity. Keep it separate from the
+		// nozzle jet so that the train's movement never consumes the configured spray distance.
+		for (ServerPlayer player : particleLevel.players()) {
+			if (player == null || player.isRemoved() || !player.isAlive()) continue;
+			particleLevel.sendParticles(player, batch, true, origin.x, origin.y, origin.z,
+					0, carrier.x, carrier.y, carrier.z, 1.0D);
 		}
-	}
-
-	private static Vector3d perpendicularTo(Vector3d direction) {
-		Vector3d reference = Math.abs(direction.y) < 0.9D ? new Vector3d(0.0D, 1.0D, 0.0D) : new Vector3d(1.0D, 0.0D, 0.0D);
-		return reference.cross(direction).normalize();
 	}
 
 	@Override
@@ -400,6 +441,8 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	@Override
 	protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
 		super.write(tag, registries, clientPacket);
+		transform.write(tag);
+		if (fourBeat) tag.putBoolean("OmiyaFourBeat", true);
 		tag.putInt("maximum_distance", maximumDistance);
 		tag.putInt("density", density);
 		tag.putInt("emission_speed", emissionSpeed);
@@ -409,6 +452,8 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	@Override
 	protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
 		super.read(tag, registries, clientPacket);
+		transform = SmokeEmitterTransform.read(tag);
+		fourBeat = isAutomatic() && tag.getBoolean("OmiyaFourBeat");
 		maximumDistance = Mth.clamp(tag.contains("maximum_distance") ? tag.getInt("maximum_distance") : 6,
 				MIN_DISTANCE, MAX_DISTANCE);
 		density = Mth.clamp(tag.contains("density") ? tag.getInt("density") : 4, MIN_DENSITY, MAX_DENSITY);

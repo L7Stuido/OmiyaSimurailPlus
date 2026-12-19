@@ -4,6 +4,7 @@ import com.crystaelix.simurail.api.coupler.CouplerType;
 import com.crystaelix.simurail.api.coupler.CouplerTypeRegistry;
 import com.crystaelix.simurail.content.SimurailCouplers;
 import com.crystaelix.simurail.content.automatic_coupler.AutomaticCoupler;
+import com.crystaelix.simurail.content.automatic_coupler.AutomaticCouplerBlock;
 import com.crystaelix.simurail.content.automatic_coupler.AutomaticCouplerBlockEntity;
 import com.simibubi.create.AllItems;
 import dev.ryanhcode.sable.Sable;
@@ -80,6 +81,31 @@ public final class CouplerSettings {
         return null;
     }
 
+    public static boolean acceptsShiftedBase(AutomaticCoupler end, Action action) {
+        return action == Action.RELEASE_BASE && end instanceof AutomaticCouplerOffset settings
+                && !settings.simurail$dual() && end.getCouplerType() != SimurailCouplers.KNUCKLE;
+    }
+
+    private static void toggleBase(AutomaticCouplerBlockEntity end, AutomaticCouplerOffset settings, boolean shift) {
+        var level = end.getLevel();
+        var state = end.getBlockState();
+        // Simurail marks a manual Shift release with TRIGGERED. A real redstone
+        // input only sets POWERED and must never be cleared by a base click.
+        boolean triggered = state.getValue(AutomaticCouplerBlock.TRIGGERED);
+        boolean hold = end.hasCouplerPartner() || !(triggered || settings.simurail$inhibited());
+        settings.simurail$inhibited(hold);
+        if (end.hasCouplerPartner()) {
+            end.removeCouplerPartner();
+            end.removeCouplerJoint();
+        }
+        if (triggered || (shift && hold && !state.getValue(AutomaticCouplerBlock.POWERED))) {
+            boolean signal = level.hasNeighborSignal(end.getBlockPos());
+            level.setBlock(end.getBlockPos(), state.setValue(AutomaticCouplerBlock.POWERED, hold || signal)
+                    .setValue(AutomaticCouplerBlock.TRIGGERED, hold && !signal), 2);
+            if (hold) end.tryDisconnectGangway(level, 15);
+        }
+    }
+
     public static void use(ServerPlayer player, AutomaticCoupler end, Vec3 location) {
         var be = (BlockEntity) end;
         var action = actionAt(end, location);
@@ -99,12 +125,8 @@ public final class CouplerSettings {
             if (end.getCouplerType()==SimurailCouplers.KNUCKLE) {
                 KnuckleLatch.release(end);
                 message="base_released";
-            } else if (end instanceof AutomaticCouplerOffset settings) {
-                if (end.hasCouplerPartner()) {
-                    settings.simurail$inhibited(true);
-                    end.removeCouplerPartner();
-                    end.removeCouplerJoint();
-                } else settings.simurail$inhibited(!settings.simurail$inhibited());
+            } else if (end instanceof AutomaticCouplerBlockEntity regular && end instanceof AutomaticCouplerOffset settings) {
+                toggleBase(regular, settings, player.isShiftKeyDown());
                 message=settings.simurail$inhibited()?"coupling_held":"coupling_ready";
             } else return;
         } else return;
@@ -135,12 +157,15 @@ public final class CouplerSettings {
         boolean turn = be instanceof AutomaticCouplerOffset settings && settings.simurail$dual() && player.isShiftKeyDown() && event.getHand() == InteractionHand.MAIN_HAND
                 && (event.getItemStack().isEmpty() || AllItems.WRENCH.isIn(event.getItemStack()));
         Action action = turn ? Action.TURN : actionAt(be, event.getHitVec().getLocation());
-        boolean operate = !player.isShiftKeyDown() && event.getHand() == InteractionHand.MAIN_HAND
-                && event.getItemStack().isEmpty() && action != null;
+        boolean operate = event.getHand() == InteractionHand.MAIN_HAND && event.getItemStack().isEmpty()
+                && action != null && (!player.isShiftKeyDown() || acceptsShiftedBase(be, action));
         if (operate || turn) {
-            if (event.getLevel().isClientSide())
+            if (event.getLevel().isClientSide()) {
+                if (action == Action.RELEASE_BASE)
+                    com.crystaelix.simurail.addon.client.AutomaticCouplerOffsetInteractions.consumeBasePress();
                 foundry.veil.api.network.VeilPacketManager.server().sendPacket(
                         new com.crystaelix.simurail.addon.network.CouplerUsePacket(be.getBlockPos(), action));
+            }
         } else if (!(be instanceof AutomaticCouplerOffset) || event.getLevel().isClientSide() || !editTool(event.getItemStack()) || player.isShiftKeyDown()) return;
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);

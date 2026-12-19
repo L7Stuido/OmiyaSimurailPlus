@@ -1,5 +1,7 @@
 package com.crystaelix.simurail.addon.client.bbmodel;
 
+import com.crystaelix.simurail.addon.CarEndRecovery;
+import com.crystaelix.simurail.addon.SteamWheel;
 import com.crystaelix.simurail.addon.FreeBogeyAnimationClock;
 import com.crystaelix.simurail.addon.FreeBogeyCompat;
 import com.crystaelix.simurail.addon.FreeBogeyRenderer;
@@ -25,6 +27,7 @@ import org.joml.Vector3d;
  * and menu previews do not register geometry. Create actors belong to their carrier entity. */
 public final class TrainModelScene {
     private static final Set<BlockEntity> LOADED = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final WeakHashMap<PhysicsBogeyBlockEntity, Long> PENDING = new WeakHashMap<>();
     private static final boolean CEE = ModList.get().isLoaded("electroenergetics");
 
     private TrainModelScene() {}
@@ -32,20 +35,69 @@ public final class TrainModelScene {
     public static void track(BlockEntity be) {
         if (be.getLevel() instanceof ClientLevel && (be instanceof PhysicsBogeyBlockEntity
                 || CEE && PantographScene.isPantograph(be))) {
-            synchronized (LOADED) { LOADED.add(be); }
+            synchronized (LOADED) {
+                if (LOADED.add(be) && be instanceof PhysicsBogeyBlockEntity bogey) {
+                    PENDING.put(bogey, be.getLevel().getGameTime() + 80);
+                }
+            }
         }
     }
 
     public static void clear() {
-        synchronized (LOADED) { LOADED.clear(); }
+        synchronized (LOADED) {
+            LOADED.clear();
+            PENDING.clear();
+        }
         FreeBogeyAnimationClock.clearWorld();
         NeoForge.EVENT_BUS.post(new TrainModelFrame(List::of));
     }
 
+    /** A recycled Sable plot may retain uncompiled sections despite the BEs being ready. */
+    private static void recoverSections(ClientLevel level) {
+        synchronized (LOADED) {
+            var pending = PENDING.entrySet().iterator();
+            while (pending.hasNext()) {
+                var entry = pending.next();
+                var bogey = entry.getKey();
+                if (bogey.getLevel() == level && !bogey.isRemoved() && entry.getValue() > level.getGameTime()) continue;
+                pending.remove();
+                var pos = bogey.getBlockPos();
+                if (bogey.getLevel() != level || bogey.isRemoved() || !level.hasChunkAt(pos)
+                        || level.getBlockEntity(pos) != bogey || !CarEndRecovery.isDt21(bogey)
+                        || !(Sable.HELPER.getContainingClient(bogey) instanceof ClientSubLevel body)
+                        || body.isRemoved() || !body.isFinalized()) continue;
+                var render = body.getRenderData();
+                if (render == null) continue;
+                boolean retry = false;
+                // Cover the cab, bogey and gangway sections, including the roof.
+                for (int offset : new int[]{-8, 3}) {
+                    var section = pos.relative(bogey.getFacing(), offset);
+                    for (int y = pos.getY() >> 4; y <= (pos.getY() + 5) >> 4; y++) {
+                        int x = section.getX() >> 4;
+                        int z = section.getZ() >> 4;
+                        if (!render.isSectionCompiled(x, y, z)) {
+                            render.setDirty(x, y, z, true);
+                            retry = true;
+                        }
+                    }
+                }
+                if (retry) {
+                    render.compileSections(net.minecraft.client.PrioritizeChunkUpdates.NEARBY,
+                            new net.minecraft.client.renderer.chunk.RenderRegionCache(),
+                            Minecraft.getInstance().gameRenderer.getMainCamera());
+                    return;
+                }
+            }
+        }
+    }
+
     public static void beginFrame(RenderFrameEvent.Pre frame) {
+        SteamWheel.beginFrame(System.nanoTime(), Minecraft.getInstance().isPaused(),
+                Minecraft.getInstance().level == null ? 20 : Minecraft.getInstance().level.tickRateManager().tickrate());
         FreeBogeyAnimationClock.beginFrame();
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
+        recoverSections(level);
         float tick = frame.getPartialTick().getGameTimeDeltaPartialTick(false);
         NeoForge.EVENT_BUS.post(new TrainModelFrame(() -> collect(level, tick)));
     }
@@ -72,15 +124,23 @@ public final class TrainModelScene {
                 var mount = new PoseStack();
                 FreeBogeyRenderer.applyPivotTransform(bogey, tick, mount);
                 FreeBogeyRenderer.applyModelTransform(data, mount);
-                double time = FreeBogeyAnimationClock.sample(bogey, id, data, bogey.getWheelAngle(tick), .5);
+                var clip = model.animation(FreeBogeyCompat.animationName(data));
+                double time;
+                if (SteamWheel.enabled(data)) {
+                    var frame = ((SteamWheel.Carrier)bogey).simurail$steamWheel().mounted(bogey, tick);
+                    time = BbModelLibrary.steamTime(clip, frame);
+                    if (clip != null) clip = clip.steam(frame);
+                } else {
+                    time = FreeBogeyAnimationClock.sample(bogey, id, data, bogey.getWheelAngle(tick), .5);
+                }
                 instances.add(model.instance(key, worldAt(owner, origin, tick).mul(new Matrix4d(mount.last().pose())),
-                        model.animation(FreeBogeyCompat.animationName(data)), time,
+                        clip, time,
                         model.hasLinks() ? BogeyLinkPose.bodyInBogey(bogey, tick) : null));
-            } else if (CEE && CeePantographSkin.isActive()) {
+            } else if (CEE) {
                 PantographScene.stationary(instances, be, key, worldAt(owner, origin, tick), tick);
             }
         }
-        if (CEE && CeePantographSkin.isActive()) PantographScene.actors(instances, level);
+        if (CEE) PantographScene.actors(instances, level);
         return instances;
     }
 

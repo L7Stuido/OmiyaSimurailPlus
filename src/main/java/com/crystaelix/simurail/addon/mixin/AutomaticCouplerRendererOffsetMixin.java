@@ -4,7 +4,10 @@ import com.crystaelix.simurail.addon.AutomaticCouplerOffset;
 import com.crystaelix.simurail.addon.OffsetRenderState;
 import com.crystaelix.simurail.content.automatic_coupler.AutomaticCouplerBlockEntity;
 import com.crystaelix.simurail.content.automatic_coupler.AutomaticCouplerRenderer;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Cancellable;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.engine_room.flywheel.lib.model.baked.PartialModel;
 
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Final;
@@ -31,6 +34,22 @@ public abstract class AutomaticCouplerRendererOffsetMixin {
 
 	@Shadow @Final private Vector3f couplerOffset;
 	@Shadow @Final private Quaternionf couplerRot;
+
+	// Flywheel can publish the partial before its bake. Check the exact bar or head
+	// consumed by CachedBuffers.partial and retry naturally on the next render.
+	@ModifyExpressionValue(
+			method = "renderSafe(Lcom/crystaelix/simurail/content/automatic_coupler/AutomaticCouplerBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V",
+			at = {
+					@At(value = "FIELD", target = "Lcom/crystaelix/simurail/content/SimurailPartialModels;COUPLER_BAR:Ldev/engine_room/flywheel/lib/model/baked/PartialModel;"),
+					@At(value = "INVOKE", target = "Ldev/engine_room/flywheel/lib/model/baked/PartialModel;of(Lnet/minecraft/resources/ResourceLocation;)Ldev/engine_room/flywheel/lib/model/baked/PartialModel;")
+			}, require = 2)
+	private PartialModel simurail$checkBakedCoupler(PartialModel model, @Cancellable CallbackInfo ci) {
+		if (model == null || model.get() == null) {
+			simurail$forceBer.remove();
+			ci.cancel();
+		}
+		return model;
+	}
 
 	@Redirect(method = "renderSafe(Lcom/crystaelix/simurail/content/automatic_coupler/AutomaticCouplerBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V",
 			at = @At(value = "INVOKE", target = "Lnet/createmod/catnip/render/SuperByteBuffer;renderInto(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;)V", ordinal = 1), require = 1)

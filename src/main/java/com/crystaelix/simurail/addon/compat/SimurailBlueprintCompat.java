@@ -5,8 +5,7 @@ import java.util.HashSet;
 import com.crystaelix.simurail.addon.*;
 import com.crystaelix.simurail.addon.bbmodel.*;
 import com.crystaelix.simurail.addon.compat.BlueprintLinkNbt.*;
-import com.crystaelix.simurail.addon.mixin.LevelChunkBogeyTickerInvoker;
-import com.crystaelix.simurail.addon.mixin.LevelBogeyTickerAccessor;
+import com.crystaelix.simurail.addon.mixin.ServerChunkCacheInvoker;
 import com.crystaelix.simurail.content.SimurailBlockEntities;
 import com.crystaelix.simurail.content.automatic_coupler.AutomaticCoupler;
 import com.crystaelix.simurail.content.bogey.*;
@@ -60,10 +59,21 @@ public final class SimurailBlueprintCompat implements SableBlueprintEvent {
             if (tag != null) ids.add(tag.getCompound("options").getCompound("type").getCompound("extra").getString("bbmodel_id"));
         }
         try {
+            var gangways = com.crystaelix.simurail.addon.SimurailBrakeWeakenerBlocks.CUSTOM_GANGWAY_ENTITY.get();
+            for (var block : session.savedBlocks().blockEntitiesOf(gangways)) {
+                var tag = block.blockEntityTag();
+                if (tag != null) ids.add(tag.getString(com.crystaelix.simurail.addon.GangwaySettings.MODEL));
+            }
             for (var block : session.savedBlocks().blockEntitiesOf(SimurailBlockEntities.COUPLER.get())) {
                 var tag = block.blockEntityTag();
                 if (tag != null) ids.add(com.crystaelix.simurail.addon.CouplerEquipment.read(tag).model());
             }
+            net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE
+                    .getOptional(ResourceLocation.fromNamespaceAndPath("electroenergetics", "pantograph"))
+                    .ifPresent(type -> {
+                        for (var block : session.savedBlocks().blockEntitiesOf(type))
+                            ids.add(com.crystaelix.simurail.addon.PantographAppearance.read(block.blockEntityTag()));
+                    });
             data.put("models", BlueprintModelArchive.exportModels(ids, BbModelServerStore.directory(),
                     FMLPaths.CONFIGDIR.get().resolve("omiya_simurail/models")));
         } catch (IOException e) {
@@ -106,6 +116,17 @@ public final class SimurailBlueprintCompat implements SableBlueprintEvent {
             return tag;
         }
         @Override public void beforeLoadBlockEntity(BlueprintBlockPlaceContext context, CompoundTag tag) {
+            // Sable's getChunkNow reads the live plot. Vanilla getChunk can still return
+            // the old empty chunk until the end of the tick when a plot is recycled.
+            // Resolve links against the new owner before the first physics/split pass.
+            var level = context.level();
+            var pos = context.storagePos();
+            var source = level.getChunkSource();
+            var live = source.getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (live != null && Sable.HELPER.getContaining(level, pos) == context.subLevel()
+                    && level.getChunkAt(pos) != live) {
+                ((ServerChunkCacheInvoker)source).simurail$clearRecentChunks();
+            }
             if (previous != null) previous.beforeLoadBlockEntity(context, tag);
             BlueprintLinkNbt.load(kind, tag, context.blueprintSubLevelId(), context.localPos(), context.storagePos(),
                     (ref, link) -> resolve(context.session(), ref, link));
@@ -125,18 +146,10 @@ public final class SimurailBlueprintCompat implements SableBlueprintEvent {
                         ? resolved.getCompound(BogeyBlueprintNbt.MAPPED_PIVOT) : null);
                 paste.simurail$reinitializeFromNbt();
             }
-            ensureTicker(current);
+            BogeyTickerRegistration.ensureTicker(current);
             current.setChanged();
             if (current instanceof SmartBlockEntity smart) smart.sendData();
         }
-    }
-    private static void ensureTicker(BlockEntity be) {
-        var chunk = (LevelChunkBogeyTickerInvoker)be.getLevel().getChunkAt(be.getBlockPos());
-        chunk.simurail$updateBogeyTicker(be);
-        var ticker = chunk.simurail$getBogeyTickers().get(be.getBlockPos());
-        var level = (LevelBogeyTickerAccessor)be.getLevel();
-        if (ticker != null && !ticker.isRemoved()) BogeyTickerRegistration.ensureQueued(ticker,
-                level.simurail$getActiveBogeyTickers(), level.simurail$getPendingBogeyTickers(), be.getLevel()::addBlockEntityTicker);
     }
     private record SeatMapper(SableBlueprintEntityMapper previous) implements SableBlueprintEntityMapper {
         @Override public CompoundTag save(BlueprintEntitySaveContext context, CompoundTag tag) {

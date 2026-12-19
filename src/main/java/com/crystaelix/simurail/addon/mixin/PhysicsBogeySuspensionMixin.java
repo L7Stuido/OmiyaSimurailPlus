@@ -1,5 +1,6 @@
 package com.crystaelix.simurail.addon.mixin;
 
+import com.crystaelix.simurail.addon.BogeyPhysicsStep;
 import com.crystaelix.simurail.addon.PhysicsBogeyVerticalSuspension;
 import com.crystaelix.simurail.addon.SimurailBrakeWeakenerConfig;
 import com.crystaelix.simurail.addon.VerticalSuspensionSupport;
@@ -13,6 +14,7 @@ import dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.core.HolderLookup;
+import org.joml.Vector3d;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.Level;
@@ -45,6 +47,10 @@ public abstract class PhysicsBogeySuspensionMixin implements PhysicsBogeyVertica
 	@Unique private final VerticalSuspensionSupport simurail$suspensionSupport = new VerticalSuspensionSupport();
 	@Unique private GenericConstraintHandle simurail$lastSuspensionMotor;
 	@Unique private boolean simurail$bridgingContact;
+	@Unique private volatile int simurail$pitchMM;
+	@Unique private final Vector3d simurail$localVelocity = new Vector3d();
+	@Unique private double simurail$previousSpeed = Double.NaN;
+	@Unique private double simurail$filteredAcceleration;
 
 	@Override
 	public int simurail$getVerticalSuspensionStrength() {
@@ -76,21 +82,62 @@ public abstract class PhysicsBogeySuspensionMixin implements PhysicsBogeyVertica
 	private void simurail$writeVerticalSuspension(CompoundTag tag, HolderLookup.Provider registries,
 			boolean clientPacket, CallbackInfo callbackInfo) {
 		tag.putInt(simurail$SUSPENSION_KEY, simurail$verticalSuspensionStrength);
+		if (simurail$pitchMM > 0) tag.putInt("OmiyaPitchMM", simurail$pitchMM);
 	}
 
 	@Inject(method = "writeSafe", at = @At("TAIL"), require = 0)
 	private void simurail$writeSafeVerticalSuspension(CompoundTag tag, HolderLookup.Provider registries,
 			CallbackInfo callbackInfo) {
 		tag.putInt(simurail$SUSPENSION_KEY, simurail$verticalSuspensionStrength);
+		if (simurail$pitchMM > 0) tag.putInt("OmiyaPitchMM", simurail$pitchMM);
 	}
 
 	@Inject(method = "read", at = @At("TAIL"), require = 0)
 	private void simurail$readVerticalSuspension(CompoundTag tag, HolderLookup.Provider registries,
 			boolean clientPacket, CallbackInfo callbackInfo) {
+		simurail$pitchMM = Math.clamp(tag.getInt("OmiyaPitchMM"), 0, 50);
 		if(tag.contains(simurail$SUSPENSION_KEY, Tag.TAG_INT)) {
 			simurail$verticalSuspensionStrength = PhysicsBogeyVerticalSuspension.clampStrength(
 					tag.getInt(simurail$SUSPENSION_KEY));
 		}
+	}
+
+	@Unique private void simurail$resetPitch() {
+		simurail$previousSpeed = Double.NaN;
+		simurail$filteredAcceleration = 0;
+	}
+
+	// Work in the car frame so opposite-facing bogies and reversed vehicles
+	// agree. The wheel pivot remains constrained to the rails by Simurail.
+	@Unique private double simurail$pitchTarget(PhysicsBogeyBlockEntity bogey, ServerSubLevel body,
+			RigidBodyHandle handle, double dt) {
+		if (dt > 0.1) {
+			simurail$resetPitch();
+			return 0;
+		}
+		var pose = body.logicalPose();
+		handle.getLinearVelocity(simurail$localVelocity);
+		pose.orientation().transformInverse(simurail$localVelocity);
+		var axis = bogey.getFacing().getAxis();
+		double speed = axis.choose(simurail$localVelocity.x, 0.0, simurail$localVelocity.z);
+		var center = pose.rotationPoint();
+		var pos = bogey.getBlockPos();
+		double arm = axis.choose(pos.getX() + 0.5 - center.x(), 0.0, pos.getZ() + 0.5 - center.z());
+		if (!Double.isFinite(speed) || Math.abs(arm) < 0.5) {
+			simurail$resetPitch();
+			return 0;
+		}
+		double previous = simurail$previousSpeed;
+		simurail$previousSpeed = speed;
+		if (!Double.isFinite(previous)) return 0;
+		// DP applies impulses once per game tick. Filter the full change
+		// before limiting it so physics substeps do not change the gain.
+		double acceleration = (speed - previous) / dt;
+		if (Math.abs(speed) < 0.015 && Math.abs(previous) < 0.015) acceleration = 0;
+		simurail$filteredAcceleration += (acceleration - simurail$filteredAcceleration) * dt / (0.18 + dt);
+		simurail$filteredAcceleration = Math.clamp(simurail$filteredAcceleration, -2.0, 2.0);
+		double travel = Math.clamp(simurail$filteredAcceleration * simurail$pitchMM / 1000.0, -0.055, 0.055);
+		return -Math.signum(arm) * travel;
 	}
 
 	// RETURN also covers the early return when one axle temporarily loses track.
@@ -102,6 +149,7 @@ public abstract class PhysicsBogeySuspensionMixin implements PhysicsBogeyVertica
 		if(simurail$lastSuspensionMotor != motorJoint) {
 			simurail$suspensionSupport.reset();
 			simurail$lastSuspensionMotor = motorJoint;
+			simurail$resetPitch();
 		}
 		boolean enabled = SimurailBrakeWeakenerConfig.ADDON_SUSPENSION_OVERRIDE_ENABLED.get()
 				&& options.enabled && options.allowVerticalOffset && motorJoint != null && motorJoint.isValid();
@@ -115,6 +163,7 @@ public abstract class PhysicsBogeySuspensionMixin implements PhysicsBogeyVertica
 			simurail$bridgingContact = bridging;
 		}
 		if(!support) {
+			simurail$resetPitch();
 			return;
 		}
 
@@ -137,7 +186,15 @@ public abstract class PhysicsBogeySuspensionMixin implements PhysicsBogeyVertica
 			// travel. Restore only vertical support during the bounded gap; do not
 			// change isActive(), rail contacts, lateral motors, or derailment limits.
 			if(Double.isFinite(stiffness) && Double.isFinite(damping)) {
-				motorJoint.setMotor(ConstraintJointAxis.LINEAR_Y, 0, stiffness, damping, true, maxForce);
+				double target = 0;
+				if (simurail$pitchMM > 0) {
+					// Loaded BP101 pivots deflect 0.24 m at k=55 and g=11.
+					// Scale the measured preload with weight and spring rate.
+					double gravity = Math.abs(((BogeyPhysicsStep)subLevel).simurail$bodyGravity().y());
+					double preload = Math.min(0.4, 0.24 * (gravity / 11) * (55 / stiffness));
+					target = simurail$pitchTarget(bogey, subLevel, handle, timeStep) - preload;
+				}
+				motorJoint.setMotor(ConstraintJointAxis.LINEAR_Y, target, stiffness, damping, true, maxForce);
 			}
 		}
 		catch(RuntimeException ignored) {

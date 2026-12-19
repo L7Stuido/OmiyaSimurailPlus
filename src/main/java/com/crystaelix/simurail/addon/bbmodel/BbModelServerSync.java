@@ -27,6 +27,9 @@ public final class BbModelServerSync {
 	private static final int CHUNKS_PER_TICK = 4;
 	private static final Map<UUID, Incoming> incoming = new HashMap<>();
 	private static final Map<UUID, ArrayDeque<BbModelDownloadChunkPacket>> outgoing = new HashMap<>();
+	private static final Map<String, SharedDownload> active = new HashMap<>();
+	private record SharedDownload(String digest, byte[][] parts) {}
+
 	private static final Map<String, Set<UUID>> waiters = new HashMap<>();
 
 	private BbModelServerSync() {}
@@ -59,7 +62,7 @@ public final class BbModelServerSync {
 	/** 拼上传分片，完成后写入 shared 并唤醒等待者。 / Assemble upload chunks, then save and notify waiters. */
 	public static void onUploadChunk(ServerPlayer player, String id, int index, int total, byte[] data) {
 		if(player == null || !BbModelPackages.isId(id) || data == null) return;
-		if(total <= 0 || total > 512 || index < 0 || index >= total) return;
+		if(total <= 0 || total > BbModelPackages.MAX_CHUNKS || index < 0 || index >= total) return;
 		if(data.length == 0 || data.length > BbModelPackages.CHUNK_BYTES) return;
 		if(BbModelServerStore.has(id)) {
 			fulfillWaiters(player.getServer(), id);
@@ -100,6 +103,17 @@ public final class BbModelServerSync {
 			}
 			if(queue.isEmpty()) iterator.remove();
 		}
+		if (!active.isEmpty()) {
+			active.keySet().removeIf(id -> outgoing.values().stream().noneMatch(queue ->
+					queue.stream().anyMatch(packet -> packet.id().equals(id))));
+		}
+	}
+
+	public static void onStop(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
+		incoming.clear();
+		outgoing.clear();
+		waiters.clear();
+		active.clear();
 	}
 
 	public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
@@ -123,12 +137,20 @@ public final class BbModelServerSync {
 
 	private static void queueDownload(ServerPlayer player, String id) {
 		try {
-			byte[][] parts = BbModelPackages.chunks(BbModelServerStore.load(id));
-			if(parts.length == 0) return;
+			var pending = outgoing.get(player.getUUID());
+			if (pending != null && pending.stream().anyMatch(packet -> packet.id().equals(id))) return;
+			var shared = active.get(id);
+			if (shared == null) {
+				byte[] bytes = BbModelServerStore.load(id);
+				shared = new SharedDownload(BbModelPackages.sha256(bytes), BbModelPackages.chunks(bytes));
+				active.put(id, shared);
+			}
+			byte[][] parts = shared.parts();
+			String hash = shared.digest();
 			ArrayDeque<BbModelDownloadChunkPacket> queue = outgoing.computeIfAbsent(player.getUUID(),
 					ignored -> new ArrayDeque<>());
 			for(int i = 0; i < parts.length; i++) {
-				queue.addLast(new BbModelDownloadChunkPacket(id, i, parts.length, parts[i]));
+				queue.addLast(new BbModelDownloadChunkPacket(id, hash, i, parts.length, parts[i]));
 			}
 		}
 		catch(IOException | RuntimeException ignored) { }

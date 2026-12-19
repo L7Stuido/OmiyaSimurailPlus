@@ -79,7 +79,7 @@ public final class FreeBogeyCompat {
         BogeyType medium = new BogeyType(mediumStyle, BogeySizes.SMALL);
         BogeyType animatedStandard = new BogeyType(smallStyle, BogeySizes.SMALL);
         BogeyType animatedNarrow = new BogeyType(narrowStyle, BogeySizes.SMALL);
-        BogeyDataNumericOption count = numeric("axle_count", 2, 5, 1, 2);
+        BogeyDataNumericOption count = numeric("axle_count", 1, 5, 1, 2);
         BogeyDataNumericOption spacing = numeric("axle_spacing", 1, 256, 1, 16);
         List<com.crystaelix.simurail.api.bogey.menu.BogeyDataOption<?>> axles = List.of(
                 count, spacing, axleOffsetX(), axleOffsetY(), axleOffsetZ());
@@ -240,7 +240,8 @@ public final class FreeBogeyCompat {
     }
 
     public static int axleCount(CompoundTag tag) {
-        return tag == null ? 2 : Math.clamp(tag.getInt(AXLE_COUNT), 2, 5);
+        int count = tag == null ? 0 : tag.getInt(AXLE_COUNT);
+        return count < 1 ? 2 : Math.min(count, 5);
     }
 
     public static float axleSpacing(CompoundTag tag, double fallback) {

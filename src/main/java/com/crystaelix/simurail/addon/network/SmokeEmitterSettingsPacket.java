@@ -10,14 +10,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.world.level.Level;
 
 /**
  * C→S：保存烟雾发生器参数。
  * Client-to-server smoke-emitter settings.
  */
 public record SmokeEmitterSettingsPacket(BlockPos pos, int maximumDistance, int density, int emissionSpeed,
-		int emissionAcceleration)
+		int emissionAcceleration, boolean fourBeat)
 		implements CustomPacketPayload {
 
 	public static final Type<SmokeEmitterSettingsPacket> TYPE = new Type<>(
@@ -28,6 +27,7 @@ public record SmokeEmitterSettingsPacket(BlockPos pos, int maximumDistance, int 
 			ByteBufCodecs.VAR_INT, SmokeEmitterSettingsPacket::density,
 			ByteBufCodecs.VAR_INT, SmokeEmitterSettingsPacket::emissionSpeed,
 			ByteBufCodecs.VAR_INT, SmokeEmitterSettingsPacket::emissionAcceleration,
+			ByteBufCodecs.BOOL, SmokeEmitterSettingsPacket::fourBeat,
 			SmokeEmitterSettingsPacket::new);
 
 	@Override
@@ -39,10 +39,10 @@ public record SmokeEmitterSettingsPacket(BlockPos pos, int maximumDistance, int 
 		if (!(context.player().containerMenu instanceof SmokeEmitterMenu menu) || !pos.equals(menu.pos)) {
 			return;
 		}
-		Level level = context.level();
-		if (level != null && level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof SmokeEmitterBlockEntity emitter
-				&& !emitter.isRemoved()) {
+		SmokeEmitterBlockEntity emitter = menu.editableSource(context.player());
+		if (emitter != null) {
 			emitter.setSettings(maximumDistance, density, emissionSpeed, emissionAcceleration);
+			if (emitter.fourBeat() != fourBeat) emitter.setFourBeat(fourBeat);
 		}
 	}
 }

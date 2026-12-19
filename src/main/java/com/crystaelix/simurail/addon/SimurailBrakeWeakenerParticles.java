@@ -20,7 +20,7 @@ public final class SimurailBrakeWeakenerParticles {
 	private static final DeferredRegister<ParticleType<?>> PARTICLES =
 			DeferredRegister.create(Registries.PARTICLE_TYPE, SimurailBrakeWeakener.MOD_ID);
 
-	/** Railways-style medium smoke with explicit nozzle-direction acceleration. */
+	/** Client-expanded plume with independent jet and carrier velocity. */
 	public static final Supplier<ParticleType<DirectionalPuffSmokeParticleData>> DIRECTIONAL_PUFF_SMOKE =
 			PARTICLES.register("directional_puff_smoke", () -> new ParticleType<>(false) {
 				@Override

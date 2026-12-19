@@ -37,10 +37,9 @@ public final class BbModelServerStore {
 	}
 
 	public static void save(String id, byte[] zip) throws IOException {
-		Path dir = packageDir(id);
-		if(BbModelPackages.findBbmodel(dir) != null) return;
-		BbModelPackages.unzip(zip, dir);
-		if(BbModelPackages.findBbmodel(dir) == null) throw new IOException("saved package has no bbmodel");
+		var archive = new net.minecraft.nbt.CompoundTag();
+		archive.putByteArray(id, zip);
+		BlueprintModelArchive.installModels(archive, directory());
 	}
 
 	public static byte[] load(String id) throws IOException {

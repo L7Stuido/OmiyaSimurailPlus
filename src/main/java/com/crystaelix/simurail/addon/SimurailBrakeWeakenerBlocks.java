@@ -37,6 +37,13 @@ public final class SimurailBrakeWeakenerBlocks {
 	public static final Supplier<Block> BALLAST_16KPG = registerBlock("ballast_16kpg");
 	public static final Supplier<Block> BALLAST_32KPG = registerBlock("ballast_32kpg");
 	public static final Supplier<Block> BALLAST_64KPG = registerBlock("ballast_64kpg");
+	public static final Supplier<CustomGangwayBlock> CUSTOM_GANGWAY = BLOCKS.register("custom_gangway",
+			() -> new CustomGangwayBlock(BlockBehaviour.Properties.of().mapColor(MapColor.METAL)
+					.sound(SoundType.METAL).strength(3.5F)));
+	public static final Supplier<BlockEntityType<CustomGangwayBlockEntity>> CUSTOM_GANGWAY_ENTITY =
+			BLOCK_ENTITIES.register("custom_gangway", () -> BlockEntityType.Builder.of(
+					CustomGangwayBlockEntity::new, CUSTOM_GANGWAY.get()).build(null));
+
 	public static final Supplier<SmokeEmitterBlock> MANUAL_SMOKE_EMITTER = registerEmitter("manual_smoke_emitter", false);
 	public static final Supplier<SmokeEmitterBlock> AUTOMATIC_SMOKE_EMITTER = registerEmitter("automatic_smoke_emitter", true);
 
@@ -73,6 +80,7 @@ public final class SimurailBrakeWeakenerBlocks {
 	}
 
 	public static void register(IEventBus modEventBus) {
+		ITEMS.register("custom_gangway", () -> new BlockItem(CUSTOM_GANGWAY.get(), new Item.Properties()));
 		BLOCKS.register(modEventBus);
 		ITEMS.register(modEventBus);
 		BLOCK_ENTITIES.register(modEventBus);
@@ -94,6 +102,7 @@ public final class SimurailBrakeWeakenerBlocks {
 			addToSimurailCreativeSection("ballast_16kpg", BALLAST_16KPG, simurailSection, tabItems, itemToSection);
 			addToSimurailCreativeSection("ballast_32kpg", BALLAST_32KPG, simurailSection, tabItems, itemToSection);
 			addToSimurailCreativeSection("ballast_64kpg", BALLAST_64KPG, simurailSection, tabItems, itemToSection);
+			addToSimurailCreativeSection("custom_gangway", CUSTOM_GANGWAY, simurailSection, tabItems, itemToSection);
 			addToSimurailCreativeSection("manual_smoke_emitter", MANUAL_SMOKE_EMITTER, simurailSection, tabItems, itemToSection);
 			addToSimurailCreativeSection("automatic_smoke_emitter", AUTOMATIC_SMOKE_EMITTER, simurailSection, tabItems, itemToSection);
 		}

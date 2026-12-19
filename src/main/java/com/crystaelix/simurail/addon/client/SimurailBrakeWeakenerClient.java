@@ -5,7 +5,6 @@ import com.crystaelix.simurail.addon.SimurailBrakeWeakenerBlocks;
 import com.crystaelix.simurail.addon.client.bbmodel.BbModelClientSync;
 import com.crystaelix.simurail.addon.client.bbmodel.BbModelLibrary;
 import com.crystaelix.simurail.addon.client.bbmodel.BogeyVertexBuffer;
-import com.crystaelix.simurail.addon.client.bbmodel.CeePantographSkin;
 import com.crystaelix.simurail.addon.client.bbmodel.TrainModelScene;
 
 import net.neoforged.api.distmarker.Dist;
@@ -17,6 +16,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import com.crystaelix.simurail.addon.client.bbmodel.ModelTexturePack;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.fml.ModList;
+import com.crystaelix.simurail.addon.compat.PantographEditorCompat;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 
@@ -31,6 +31,8 @@ public final class SimurailBrakeWeakenerClient {
 		container.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, TrainPassShake.CONFIG);
 		NeoForge.EVENT_BUS.addListener(TrainPassShake::angles);
 		modEventBus.addListener(DirectionalPuffSmokeParticle::registerParticleProvider);
+		modEventBus.addListener(DirectionalPuffSmokeParticle::registerShader);
+		NeoForge.EVENT_BUS.addListener(DirectionalPuffSmokeParticle::renderAfterLevel);
 		modEventBus.addListener(SmokeEmitterScreen::register);
 		modEventBus.addListener(SimurailBrakeWeakenerClient::registerRenderers);
 		CouplerHeadModels.register();
@@ -42,13 +44,10 @@ public final class SimurailBrakeWeakenerClient {
 			BbModelLibrary.clear();
 			BbModelClientSync.reset();
 			TrainModelScene.clear();
-			CeePantographSkin.logout();
 			BbModelLibrary.tickClient();
 		});
-		if (ModList.get().isLoaded("electroenergetics")) {
-			NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> CeePantographSkin.login());
-			modEventBus.addListener(CeePantographSkin::addPack);
-			modEventBus.addListener(CeePantographSkin::registerReload);
+		if (ModList.get().isLoaded("electroenergetics") && !PantographEditorCompat.AVAILABLE) {
+			NeoForge.EVENT_BUS.addListener(PantographModelScreen::interact);
 		}
 		NeoForge.EVENT_BUS.addListener(TrainModelScene::beginFrame);
 		NeoForge.EVENT_BUS.addListener(SimurailBrakeWeakenerClient::onClientTick);
@@ -56,6 +55,8 @@ public final class SimurailBrakeWeakenerClient {
 
 	private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
 		event.registerBlockEntityRenderer(SimurailBrakeWeakenerBlocks.SEAT_OFFSET.get(), SeatOffsetRenderer::new);
+		event.registerBlockEntityRenderer(SimurailBrakeWeakenerBlocks.CUSTOM_GANGWAY_ENTITY.get(), context -> new CustomGangwayRenderer());
+		event.registerBlockEntityRenderer(SimurailBrakeWeakenerBlocks.SMOKE_EMITTER.get(), context -> new SmokeEmitterRenderer());
 	}
 
 	private static void onClientTick(ClientTickEvent.Post event) {

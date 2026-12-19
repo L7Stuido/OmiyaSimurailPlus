@@ -25,6 +25,10 @@ import java.util.regex.Pattern;
 import org.joml.Matrix4f;
 import com.crystaelix.simurail.addon.client.bbmodel.TrainModelFrame.*;
 import org.joml.Vector3f;
+import com.crystaelix.simurail.addon.GangwaySpan;
+import com.crystaelix.simurail.addon.SteamWheel;
+import com.crystaelix.simurail.addon.bbmodel.BbModelPackages;
+import com.crystaelix.simurail.addon.bbmodel.BlueprintModelArchive;
 import java.util.function.Supplier;
 
 import java.security.MessageDigest;
@@ -50,9 +54,91 @@ import net.minecraft.resources.ResourceLocation;
  */
 public final class BbModelLibrary {
 
+	/** Bake the visible rest pose once. The car end is the minimum Z plane. */
+	public static boolean renderGangway(String id, GangwaySpan span, PoseStack pose,
+			MultiBufferSource buffers, int light, int overlay) {
+		Model model = MODELS.get(id);
+		if (model == null || !model.isRenderable()) return false;
+		for (Texture texture : model.textures) texture.prepare();
+		if (model.gangway == null) model.gangway = new GangwayMesh(model);
+		model.gangway.draw(span, pose.last(), buffers, light, overlay);
+		return true;
+	}
+
+	private record GangwayVertex(Vector3f point, float u, float v) {}
+
+	private static final class GangwayDepth {
+		float start = Float.POSITIVE_INFINITY;
+		float end = Float.NEGATIVE_INFINITY;
+		float curtainEnd = Float.NEGATIVE_INFINITY;
+
+		void include(Vector3f point) {
+			start = Math.min(start, point.z);
+			end = Math.max(end, point.z);
+			if (point.y > GangwaySpan.HEIGHT) curtainEnd = Math.max(curtainEnd, point.z);
+		}
+	}
+
+	private static final class GangwayMesh {
+		private final Map<Texture, List<GangwayVertex>> vertices = new LinkedHashMap<>();
+
+
+		GangwayMesh(Model model) {
+			var depth = new GangwayDepth();
+			model.visit(new PoseStack(), null, 0, null, (index, stack) -> {
+				for (var batch : model.geometry.get(index).batches) {
+					var target = vertices.computeIfAbsent(batch.texture, key -> new ArrayList<>());
+					for (var q : batch.quads) {
+						for (var v : List.of(q.a, q.b, q.c, q.d)) {
+							var point = stack.last().pose().transformPosition(new Vector3f(v.x(), v.y(), v.z()));
+							depth.include(point);
+							target.add(new GangwayVertex(point, v.u(), v.v()));
+						}
+					}
+				}
+			});
+			// A projecting tread must not hold the flexible curtain short of the seal.
+			float start = depth.start;
+			float end = GangwaySpan.contactDepth(start, depth.end, depth.curtainEnd);
+			for (var group : vertices.values()) {
+				for (var vertex : group) {
+					var point = vertex.point;
+					point.z = end - start < 1e-6 ? 1 : Math.min(1, (point.z - start) / (end - start));
+				}
+			}
+		}
+
+		void draw(GangwaySpan span, PoseStack.Pose pose, MultiBufferSource buffers, int light, int overlay) {
+			var corners = new Vector3f[]{new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
+			var normal = new Vector3f();
+			var edge = new Vector3f();
+			for (var entry : vertices.entrySet()) {
+				var buffer = buffers.getBuffer(entry.getKey().renderType());
+				var list = entry.getValue();
+				for (int i = 0; i < list.size(); i += 4) {
+					for (int k = 0; k < 4; k++) {
+						var p = list.get(i + k).point;
+						span.pointInto(p.x, p.y, p.z, corners[k]);
+					}
+					corners[1].sub(corners[0], normal).cross(corners[2].sub(corners[0], edge));
+					if (normal.lengthSquared() < 1e-16f) continue;
+					normal.normalize();
+					for (int k = 0; k < 4; k++) {
+						var v = list.get(i + k);
+						var point = corners[k];
+						buffer.addVertex(pose, point.x, point.y, point.z).setColor(0xffffffff)
+								.setUv(v.u, v.v).setOverlay(overlay).setLight(light)
+								.setNormal(pose, normal.x, normal.y, normal.z);
+					}
+				}
+			}
+		}
+	}
+
+
 	public static final Path CONFIG_DIRECTORY = Path.of("omiya_simurail", "models");
-	public static final long MAX_MODEL_BYTES = 8L * 1024L * 1024L;
-	public static final int MAX_ELEMENTS = 512;
+	public static final long MAX_MODEL_BYTES = com.crystaelix.simurail.addon.bbmodel.BbModelPackages.MAX_PACKAGE_BYTES;
+	public static final int MAX_ELEMENTS = 1024;
 	public static final int MAX_TEXTURES = 32;
 	/** Bounds for Generic mesh data.  They keep malformed imports from creating
 	 * unbounded vertex/face lists while still covering ordinary Blockbench
@@ -162,7 +248,7 @@ public final class BbModelLibrary {
 		}
 	}
 
-	private static Path configuredDirectory() {
+	public static Path configuredDirectory() {
 		return Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve(CONFIG_DIRECTORY)
 				.toAbsolutePath().normalize();
 	}
@@ -245,7 +331,7 @@ public final class BbModelLibrary {
 		}
 		long total = Files.size(source);
 		for(var texture : found.values()) total += Files.size(texture.source());
-		if(total > MAX_MODEL_BYTES) throw new IOException("Model package exceeds 8 MiB");
+		if(total > MAX_MODEL_BYTES) throw new IOException("Model package exceeds 50 MiB");
 		List<ExternalTexture> result = new ArrayList<>(found.values());
 		result.sort(Comparator.comparing(texture -> portablePath(texture.relative())));
 		return List.copyOf(result);
@@ -299,6 +385,42 @@ public final class BbModelLibrary {
 		return bytes;
 	}
 
+	private static final Map<String, Long> retryAfter = new ConcurrentHashMap<>();
+
+	/** Renderers request one package. Loose legacy files still use the directory scan. */
+	public static void loadRequested(String id) {
+		if (MODELS.containsKey(id)) return;
+		if (!BbModelPackages.isId(id)) {
+			loadConfiguredModels();
+			return;
+		}
+		long now = System.nanoTime();
+		Long last = retryAfter.get(id);
+		if (last != null && now - last < 8_000_000_000L) return;
+		retryAfter.put(id, now);
+		Path dir = configuredDirectory();
+		try {
+			Path file = findPackageModel(dir.resolve(id));
+			if (file != null) {
+				importFile(file, id);
+				retryAfter.remove(id);
+				return;
+			}
+			if (Files.isDirectory(dir)) {
+				try (var files = Files.list(dir)) {
+					for (var loose : files.filter(Files::isRegularFile).toList()) {
+						if (loose.toString().toLowerCase(Locale.ROOT).endsWith(".bbmodel") && persistentId(loose).equals(id)) {
+							importFile(loose, id);
+							return;
+						}
+					}
+				}
+			}
+		} catch (IOException ignored) {
+			// Renderers fall back to a server request.
+		}
+	}
+
 	/** Loads every .bbmodel from config/omiya_simurail/models. */
 	public static synchronized List<String> loadConfiguredModels() {
 		if(configuredLoaded) return configuredModelIds;
@@ -347,6 +469,16 @@ public final class BbModelLibrary {
 		return loadConfiguredModels();
 	}
 
+	/** Stage a directly placed model and its adjacent images before offering it to another client. */
+	public static synchronized String ensureConfiguredPackage(String id) throws IOException {
+		if (hasConfiguredPackage(id)) return id;
+		for (var source : SOURCE_IDS.entrySet()) {
+			if (source.getValue().equals(id) && isConfiguredModelPath(source.getKey()) && Files.isRegularFile(source.getKey()))
+				return importPersistentFile(source.getKey());
+		}
+		throw new IOException("Missing model package: " + id);
+	}
+
 	public static boolean hasConfiguredPackage(String id) {
 		if(id == null || id.isBlank()) return false;
 		try {
@@ -371,7 +503,9 @@ public final class BbModelLibrary {
 		Files.createDirectories(root);
 		Path dir = root.resolve(id).normalize();
 		if(!dir.startsWith(root)) throw new IOException("invalid model id");
-		com.crystaelix.simurail.addon.bbmodel.BbModelPackages.unzip(zip, dir);
+		var archive = new net.minecraft.nbt.CompoundTag();
+		archive.putByteArray(id, zip);
+		BlueprintModelArchive.install(archive, root, true);
 		Path model = findPackageModel(dir);
 		if(model == null) throw new IOException("downloaded package has no bbmodel");
 		importFile(model, id);
@@ -450,6 +584,22 @@ public final class BbModelLibrary {
 	public static boolean renderBogey(String id, PoseStack poseStack, MultiBufferSource buffers, int light, int overlay,
 			String animation, double time, Supplier<Matrix4f> bodyPose) {
 		return renderBogey(id, poseStack, buffers, light, overlay, animation, time, bodyPose, false);
+	}
+
+	public static boolean renderSteamBogey(String id, PoseStack pose, MultiBufferSource buffers, int light, int overlay,
+			String animation, SteamWheel.Frame frame, Supplier<Matrix4f> bodyPose) {
+		Model model = MODELS.get(id);
+		if (model == null || !model.isRenderable()) return false;
+		Matrix4f body = bodyPose != null && model.hasLinks() ? bodyPose.get() : null;
+		var clip = model.animation(animation);
+		model.render(pose, buffers, light, overlay, clip == null ? null : clip.steam(frame),
+				steamTime(clip, frame), body, BogeyVertexBuffer.supportsDirectDraw());
+		return true;
+	}
+
+	static double steamTime(BbModelAnimation clip, SteamWheel.Frame frame) {
+		if (clip == null) return 0;
+		return clip.length() * (clip.name().endsWith("_roll") ? frame.rolling() : frame.turns());
 	}
 
 	public static boolean renderWorldBogey(String id, PoseStack poseStack, MultiBufferSource buffers, int light, int overlay,
@@ -611,7 +761,9 @@ public final class BbModelLibrary {
 		private final List<Geometry> geometry;
 		private final boolean renderable;
 		private volatile boolean closed;
+		private CeePantographSkin.Binding pantograph;
 		private GpuPlan gpuPlan;
+		private GangwayMesh gangway;
 		private boolean gpuUnavailable;
 		private final Map<PoseMode, PosePlan> posePlans = new HashMap<>();
 		private record PoseMode(BbModelAnimation clip, boolean linked) {}
@@ -668,6 +820,7 @@ public final class BbModelLibrary {
 				}
 				for(int i = 0; i < elements.size(); i++) if(!referenced[i]) roots.add(new ElementNode(i));
 				List<BbModelAnimation> animations = BbModelAnimation.parse(root.getAsJsonArray("animations"));
+				for (var clip : animations) clip.bindSteam(groups);
 				return new Model(id + "/" + generation, List.copyOf(elements), List.copyOf(roots), List.copyOf(textures), animations);
 			}
 			catch(IOException | RuntimeException e) {
@@ -768,7 +921,7 @@ public final class BbModelLibrary {
 
 		Instance instance(Key key, org.joml.Matrix4dc world, BbModelAnimation clip, double time, Matrix4f body) {
 			for(Texture texture : textures) texture.prepare();
-			PosePlan plan = posePlans.computeIfAbsent(new PoseMode(clip, body != null), this::plan);
+			PosePlan plan = posePlans.computeIfAbsent(new PoseMode(clip == null ? null : clip.layout(), body != null), this::plan);
 			if(roots.stream().allMatch(plan.fixed::contains)) return new Instance(key, id, world, plan.rest);
 			List<NodePose> nodes = new ArrayList<>(plan.rest);
 			visit(new PoseStack(), clip, time, body, collector(nodes, plan.fixed));
@@ -812,8 +965,9 @@ public final class BbModelLibrary {
 		}
 
 		private void visit(PoseStack pose, BbModelAnimation clip, double time, Matrix4f body, Visitor visitor) {
-			pose.pushPose(); pose.scale(1 / 16f, 1 / 16f, 1 / 16f);
+			pose.pushPose();
 			try {
+				pose.scale(1 / 16f, 1 / 16f, 1 / 16f);
 				for(Node node : roots) {
 					if(!visitor.include(node)) continue;
 					Link link = body == null ? null : links.get(node);
@@ -852,6 +1006,16 @@ public final class BbModelLibrary {
 		}
 
 		BbModelAnimation animation(String name) { return BbModelAnimation.find(animations, name); }
+		CeePantographSkin.Binding pantograph() {
+			if (pantograph == null) pantograph = CeePantographSkin.inspect(this);
+			return pantograph;
+		}
+
+		void disablePantograph(RuntimeException cause) {
+			pantograph = new CeePantographSkin.Binding(null, "render_failed");
+			com.mojang.logging.LogUtils.getLogger().warn("Could not draw pantograph model {}, using the CEE appearance", id, cause);
+		}
+
 		boolean hasLinks() { return !links.isEmpty(); }
 
 		BbModelAnimation clip(String name) {
@@ -1142,11 +1306,14 @@ public final class BbModelLibrary {
 			Element element = model.elements.get(index);
 			if(!enabled || !element.visible || !element.exported) return;
 			pose.pushPose();
-			transformAnimated(pose, element.origin, element.rotation, clip, element.uuid, time, element.mesh);
-			pose.scale(16, 16, 16); // Geometry vertices are already in blocks.
-			visitor.posed(this, pose);
-			visitor.element(index, pose);
-			pose.popPose();
+			try {
+				transformAnimated(pose, element.origin, element.rotation, clip, element.uuid, time, element.mesh);
+				pose.scale(16, 16, 16); // Geometry vertices are already in blocks.
+				visitor.posed(this, pose);
+				visitor.element(index, pose);
+			} finally {
+				pose.popPose();
+			}
 		}
 		public boolean isRenderable(Model model) {
 			return enabled && model.elements.get(index).isRenderable(model.textures);
@@ -1162,10 +1329,13 @@ public final class BbModelLibrary {
 		public void visit(Model model, PoseStack pose, BbModelAnimation clip, double time, Visitor visitor) {
 			if(!enabled) return;
 			pose.pushPose();
-			transformAnimated(pose, origin, rotation, clip, uuid, time, false);
-			visitor.posed(this, pose);
-			for(Node child : children) if(visitor.include(child)) child.visit(model, pose, clip, time, visitor);
-			pose.popPose();
+			try {
+				transformAnimated(pose, origin, rotation, clip, uuid, time, false);
+				visitor.posed(this, pose);
+				for(Node child : children) if(visitor.include(child)) child.visit(model, pose, clip, time, visitor);
+			} finally {
+				pose.popPose();
+			}
 		}
 		public boolean isRenderable(Model model) {
 			if(!enabled) return false;

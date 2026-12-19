@@ -6,6 +6,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 import com.crystaelix.simurail.addon.CouplerEquipment;
+import com.crystaelix.simurail.addon.CouplerBuffer;
 import com.crystaelix.simurail.addon.CouplerLengths;
 import com.crystaelix.simurail.addon.client.bbmodel.BbModelLibrary;
 import com.crystaelix.simurail.addon.client.bbmodel.BbModelClientSync;
@@ -54,7 +55,8 @@ private static final int WINDOW_HEIGHT = 214;
 	private final AutomaticCouplerBlockEntity target;
 	private final CouplerEquipment original;
 	private CouplerEquipment equipment;
-	private boolean editingModel, saved;
+	private boolean editingModel, saved, editingBuffer, bufferEnabled;
+	private int travel, frequency, damping;
 	private long previewStart = Long.MIN_VALUE;
 	private final double[] mount = new double[3];
 
@@ -62,6 +64,11 @@ private static final int WINDOW_HEIGHT = 214;
 		super(Component.translatable("simurail_brake_weakener.gui.coupler_offset"), pos);
 		var be = (AutomaticCouplerBlockEntity)offset;
 		target = be;
+		var buffer = offset.simurail$buffer();
+		bufferEnabled = buffer.travel() > 0;
+		travel = bufferEnabled ? buffer.travel() : 100;
+		frequency = buffer.frequency();
+		damping = buffer.damping();
 		equipment = original = offset.simurail$equipment();
 		appearance = offset.simurail$dual() ? types.size() : Math.max(0, types.indexOf(be.getCouplerType()));
 		length = offset.simurail$lengthMode();
@@ -79,6 +86,20 @@ private static final int WINDOW_HEIGHT = 214;
 		guiLeft = 6;
 		int x = guiLeft;
 		int y = guiTop;
+
+		if (editingBuffer) {
+			button(x+8, y+28, 174, bufferEnabled ? "buffer_on" : "buffer_off", () -> {
+				bufferEnabled = !bufferEnabled;
+				rebuildWidgets();
+			});
+			bufferInput(y+65, "travel", travel, 20, 200, v -> travel=v, v -> v + " mm");
+			bufferInput(y+101, "frequency", frequency, 100, 600, v -> frequency=v,
+					v -> String.format(Locale.ROOT, "%.2f Hz", v / 100.0));
+			bufferInput(y+137, "damping", damping, 20, 150, v -> damping=v, v -> v + "%");
+			button(x+8, y+191, 130, "buffer_back", this::toggleBufferPage);
+			addConfirm(x, y);
+			return;
+		}
 
 		addAxisInput(x + 45, y + 23, "simurail_brake_weakener.gui.coupler_offset.x", 0);
 		addAxisInput(x + 45, y + 45, "simurail_brake_weakener.gui.coupler_offset.y", 1);
@@ -121,9 +142,36 @@ private static final int WINDOW_HEIGHT = 214;
 				Component.translatable("block.simurail.gangway_frame"), b -> {
 					onClose();
 					VeilPacketManager.server().sendPacket(new CouplerGangwayMenuPacket(pos));
-}).bounds(x+12, y+191, 120, 18).build();
+}).bounds(x+6, y+191, 71, 18).build();
+		button(x+79, y+191, 73, "buffer", this::toggleBufferPage);
 		addRenderableWidget(gangway);
-IconButton confirm = new IconButton(x + 155, y + 191, AllIcons.I_CONFIRM);
+		addConfirm(x, y);
+	}
+
+	private void toggleBufferPage() {
+		editingBuffer = !editingBuffer;
+		rebuildWidgets();
+	}
+
+	private void bufferInput(int y, String key, int value, int min, int max, IntConsumer change,
+			java.util.function.IntFunction<String> format) {
+		var title = Component.translatable("simurail_brake_weakener.gui.buffer_" + key);
+		var label = new SLabel(guiLeft+8, y, 174, 18);
+		var input = new ScrollInput(guiLeft+8, y, 174, 18);
+		input.withRange(min, max+1);
+		input.withShiftStep(10);
+		input.titled(title);
+		input.format(v -> Component.literal(format.apply(v)));
+		input.writingTo(label);
+		input.setState(value);
+		input.calling(change::accept);
+		input.active = bufferEnabled;
+		addRenderableWidget(input);
+		addRenderableWidget(label);
+	}
+
+	private void addConfirm(int x, int y) {
+		IconButton confirm = new IconButton(x + 155, y + 191, AllIcons.I_CONFIRM);
 		confirm.setToolTip(Component.translatable("create.action.confirm"));
 		confirm.withCallback(this::confirm);
 		addRenderableWidget(confirm);
@@ -167,6 +215,15 @@ IconButton confirm = new IconButton(x + 155, y + 191, AllIcons.I_CONFIRM);
 		graphics.fill(guiLeft, guiTop + WINDOW_HEIGHT - 2, guiLeft + WINDOW_WIDTH, guiTop + WINDOW_HEIGHT, 0xFF4A4A4A);
 		graphics.fill(guiLeft, guiTop, guiLeft + 2, guiTop + WINDOW_HEIGHT, 0xFF8F8F8F);
 		graphics.fill(guiLeft + WINDOW_WIDTH - 2, guiTop, guiLeft + WINDOW_WIDTH, guiTop + WINDOW_HEIGHT, 0xFF4A4A4A);
+		if (editingBuffer) {
+			String prefix = "simurail_brake_weakener.gui.buffer";
+			graphics.drawString(font, Component.translatable(prefix), guiLeft+8, guiTop+9, 0xffeeeeee);
+			String[] fields = {"travel", "frequency", "damping"};
+			for (int i = 0; i < fields.length; i++)
+				graphics.drawString(font, Component.translatable(prefix+"_"+fields[i]), guiLeft+9, guiTop+52+36*i,
+						bufferEnabled ? 0xffeeeeee : 0xffaaaaaa);
+			return;
+		}
 		graphics.drawString(font, Component.translatable("simurail_brake_weakener.gui.coupler.appearance"),guiLeft+8,guiTop+93,0xffeeeeee);
 		graphics.drawString(font, Component.translatable("simurail_brake_weakener.gui.coupler.length"),guiLeft+8,guiTop+116,0xffeeeeee);
 		for(int i = 0; i < 3; i++) graphics.drawString(font, "XYZ".substring(i,i+1), guiLeft+16, guiTop+28+22*i, 0xffeeeeee);
@@ -322,7 +379,8 @@ offset.simurail$setCouplerOffset(mount[0], mount[1], mount[2]);
 		saved = true;
 		BbModelClientSync.offer(equipment.model());
 		VeilPacketManager.server().sendPacket(new AutomaticCouplerOffsetPacket(pos, mount[0], mount[1], mount[2],
-				appearance == types.size() ? CouplerSettings.DUAL : types.get(appearance).id(), length,equipment));
+				appearance == types.size() ? CouplerSettings.DUAL : types.get(appearance).id(), length,equipment,
+				bufferEnabled ? new CouplerBuffer(travel, frequency, damping) : CouplerBuffer.NATIVE));
 		finish();
 	}
 

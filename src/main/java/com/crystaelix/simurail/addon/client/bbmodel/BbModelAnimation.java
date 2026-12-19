@@ -1,5 +1,6 @@
 package com.crystaelix.simurail.addon.client.bbmodel;
 
+import com.crystaelix.simurail.addon.SteamWheel;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +30,52 @@ public final class BbModelAnimation {
 	private final double length;
 	private final boolean loop;
 	private final Map<String, Bone> bones;
+	private Map<String, String> steamGroups = Map.of();
+	private Map<String, C571Gear.Transform> steamPose = Map.of();
+	private BbModelAnimation layout = this;
+	private BbModelAnimation neutral, reverse, smallWheels;
+	private SteamWheel.Frame phase;
+
+	// The group union is stable across the entire travel range, including zero.
+	void bindTracks(List<BbModelAnimation> clips) {
+		if (!name.endsWith("_forward") || name.equals("c571_forward")) return;
+		String prefix = name.substring(0, name.length() - "forward".length());
+		for (var clip : clips) {
+			if (clip.name.equals(prefix + "neutral")) neutral = clip;
+			if (clip.name.equals(prefix + "reverse")) reverse = clip;
+			if (clip.name.equals(prefix + "roll")) smallWheels = clip;
+		}
+	}
+
+	// Resolve names only when importing the model. Pose plans remain keyed by the
+	// immutable clip, while each bogey receives its own instantaneous joint state.
+	void bindSteam(Map<String, JsonObject> groups) {
+		if (!name.equals("c571_forward")) return;
+		var names = new LinkedHashMap<String, String>();
+		groups.forEach((id, group) -> {
+			String label = string(group, "name", "");
+			if (bones.containsKey(id) || label.equals("从轮")) names.put(id, label);
+		});
+		steamGroups = Map.copyOf(names);
+	}
+
+	BbModelAnimation layout() { return layout; }
+
+	BbModelAnimation steam(SteamWheel.Frame frame) {
+		if (steamGroups.isEmpty() && (neutral == null || reverse == null) && smallWheels == null) return this;
+		var result = new BbModelAnimation(name, length, loop, bones);
+		result.layout = this;
+		result.steamGroups = steamGroups;
+		if (!steamGroups.isEmpty()) result.steamPose = C571Gear.sample(frame);
+		else result.phase = frame;
+		return result;
+	}
+
+	private C571Gear.Transform motion(String uuid) {
+		if (steamPose.isEmpty()) return null;
+		String group = steamGroups.get(uuid);
+		return group == null ? null : steamPose.get(group);
+	}
 
 	private BbModelAnimation(String name, double length, boolean loop, Map<String, Bone> bones) {
 		this.name = name;
@@ -53,23 +100,61 @@ public final class BbModelAnimation {
 		return length > 1.0e-4 && !bones.isEmpty();
 	}
 
+	private enum Component { POSITION, ROTATION, SCALE }
+
+	private float[] key(String id, double time, Component channel) {
+		var bone = bones.get(id);
+		if (bone == null) return channel == Component.SCALE ? ONE.clone() : ZERO.clone();
+		return switch (channel) {
+			case POSITION -> bone.position.sample(wrap(time), ZERO);
+			case ROTATION -> bone.rotation.sample(wrap(time), ZERO);
+			case SCALE -> bone.scale.sample(wrap(time), ONE);
+		};
+	}
+
+	private float[] channel(String id, double time, Component channel) {
+		if (phase == null) return key(id, time, channel);
+		var small = layout.smallWheels;
+		if (small != null && small.bones.containsKey(id)) {
+			return small.key(id, phase.rolling() * small.length, channel);
+		}
+		var mid = layout.neutral;
+		if (mid == null || layout.reverse == null) return key(id, time, channel);
+		var end = phase.travel() < 0 ? layout.reverse : layout;
+		double weight = Math.min(1, Math.abs(phase.travel()));
+		var from = mid.key(id, phase.turns() * mid.length, channel);
+		if (weight == 0) return from;
+		var to = end.key(id, phase.turns() * end.length, channel);
+		if (weight == 1) return to;
+		for (int i = 0; i < 3; i++) {
+			double delta = to[i] - from[i];
+			if (channel == Component.ROTATION) delta = Math.IEEEremainder(delta, 360);
+			from[i] += (float)(delta * weight);
+		}
+		return from;
+	}
+
 	public float[] position(String uuid, double time) {
-		Bone bone = bones.get(uuid);
-		return bone == null ? ZERO.clone() : bone.position.sample(wrap(time), ZERO);
+		var pose = motion(uuid);
+		if (pose != null) return new float[]{0, pose.y(), pose.z()};
+		return channel(uuid, time, Component.POSITION);
 	}
 
 	public float[] rotation(String uuid, double time) {
-		Bone bone = bones.get(uuid);
-		return bone == null ? ZERO.clone() : bone.rotation.sample(wrap(time), ZERO);
+		var pose = motion(uuid);
+		if (pose != null) return new float[]{pose.rx(), 0, 0};
+		return channel(uuid, time, Component.ROTATION);
 	}
 
 	public float[] scale(String uuid, double time) {
-		Bone bone = bones.get(uuid);
-		return bone == null ? ONE.clone() : bone.scale.sample(wrap(time), ONE);
+		return channel(uuid, time, Component.SCALE);
 	}
 
 	public boolean animates(String uuid) {
-		return uuid != null && bones.containsKey(uuid);
+		return uuid != null && (bones.containsKey(uuid) || steamGroups.containsKey(uuid)
+				|| layout.neutral != null && layout.neutral.bones.containsKey(uuid)
+				|| layout.reverse != null && layout.reverse.bones.containsKey(uuid)
+				|| layout.smallWheels != null && layout.smallWheels.bones.containsKey(uuid));
 	}
 
 	public double wrap(double time) {
@@ -92,6 +177,7 @@ public final class BbModelAnimation {
 			BbModelAnimation clip = parseClip(raw.getAsJsonObject());
 			if(clip != null && clip.isPlayable()) clips.add(clip);
 		}
+		for (var clip : clips) clip.bindTracks(clips);
 		return List.copyOf(clips);
 	}
 

@@ -25,6 +25,7 @@ import org.joml.Vector3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Final;
+import com.crystaelix.simurail.addon.SteamWheel;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -34,7 +35,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Restore loaded bogey physics once, then probe without rebuilding it. */
 @Mixin(PhysicsBogeyBlockEntity.class)
-public abstract class PhysicsBogeyPasteInitMixin implements PhysicsBogeyPasteInit {
+public abstract class PhysicsBogeyPasteInitMixin implements PhysicsBogeyPasteInit, SteamWheel.Carrier {
+	@Unique private SteamWheel simurail$steam;
+
+	@Override public SteamWheel simurail$steamWheel() {
+		if (simurail$steam == null) simurail$steam = new SteamWheel();
+		return simurail$steam;
+	}
+
 
 	@Shadow protected boolean initialized;
 	@Shadow protected AuxiliaryPhysicsBody pivot;
@@ -68,6 +76,9 @@ public abstract class PhysicsBogeyPasteInitMixin implements PhysicsBogeyPasteIni
 	@Inject(method = "read", at = @At("TAIL"), require = 1)
 	private void simurail$queueLoadedOptions(CompoundTag tag, HolderLookup.Provider registries,
 			boolean clientPacket, CallbackInfo callbackInfo) {
+		if (tag.contains("OmiyaDriverPhase") && (!clientPacket || simurail$steam == null)) {
+			simurail$steamWheel().load(tag);
+		}
 		if(!clientPacket && tag.contains("options")) {
 			simurail$mappedBlueprintPivot = tag.contains(BogeyBlueprintNbt.MAPPED_PIVOT)
 					? tag.getCompound(BogeyBlueprintNbt.MAPPED_PIVOT).copy() : null;
@@ -125,6 +136,7 @@ public abstract class PhysicsBogeyPasteInitMixin implements PhysicsBogeyPasteIni
 	@Inject(method = "write", at = @At("TAIL"), require = 1)
 	private void simurail$savePendingPaste(CompoundTag tag, HolderLookup.Provider registries,
 			boolean clientPacket, CallbackInfo callbackInfo) {
+		if (simurail$steam != null) simurail$steam.save(tag);
 		if(!clientPacket && simurail$recovery.isPastePending()) {
 			tag.putBoolean(BogeyBlueprintNbt.PASTED, true);
 			if(simurail$mappedBlueprintPivot != null) tag.put(BogeyBlueprintNbt.MAPPED_PIVOT, simurail$mappedBlueprintPivot.copy());
@@ -158,7 +170,12 @@ public abstract class PhysicsBogeyPasteInitMixin implements PhysicsBogeyPasteIni
 	@Inject(method = "tick", at = @At("TAIL"), require = 1)
 	private void simurail$sendRecoveryRenderData(CallbackInfo callbackInfo) {
 		Level tickLevel = ((PhysicsBogeyBlockEntity)(Object)this).getLevel();
-		if(tickLevel != null && !tickLevel.isClientSide()) simurail$lastGameTick = tickLevel.getGameTime();
+		if(tickLevel != null && !tickLevel.isClientSide()) {
+			simurail$lastGameTick = tickLevel.getGameTime();
+			if (options != null && options.type != null && SteamWheel.enabled(options.type.extra())) {
+				simurail$steamWheel().update((PhysicsBogeyBlockEntity)(Object)this);
+			}
+		}
 		if(simurail$renderSyncTicks <= 0) {
 			return;
 		}

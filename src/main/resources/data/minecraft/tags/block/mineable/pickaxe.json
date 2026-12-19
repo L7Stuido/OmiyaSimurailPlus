@@ -1,6 +1,7 @@
 {
   "values": [
-	"simurail_brake_weakener:manual_smoke_emitter",
+	"simurail_brake_weakener:custom_gangway",
+    "simurail_brake_weakener:manual_smoke_emitter",
 	"simurail_brake_weakener:automatic_smoke_emitter",
     "simurail_brake_weakener:ballast_8kpg",
     "simurail_brake_weakener:ballast_16kpg",

@@ -2,6 +2,12 @@ package com.crystaelix.simurail.addon.mixin;
 
 import com.crystaelix.simurail.addon.AutomaticCouplerOffset;
 import com.crystaelix.simurail.addon.CouplerEquipment;
+import com.crystaelix.simurail.addon.CouplerBuffer;
+import com.crystaelix.simurail.config.SimurailConfig;
+import dev.ryanhcode.sable.api.physics.constraint.ConstraintJointAxis;
+import dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
+import com.crystaelix.simurail.addon.CarEndRecovery;
 import com.crystaelix.simurail.addon.CouplerLengths;
 import com.crystaelix.simurail.addon.CouplerTargets;
 import com.crystaelix.simurail.addon.OffsetRenderState;
@@ -42,6 +48,75 @@ import net.minecraft.util.Mth;
  */
 @Mixin(AutomaticCouplerBlockEntity.class)
 public abstract class AutomaticCouplerOffsetMixin implements AutomaticCouplerOffset {
+
+	@Shadow protected GenericConstraintHandle joint;
+	@Shadow protected double lastJointLength;
+	@Shadow @Final protected Vector3d localJointPos;
+	@Shadow @Final protected Vector3d localPartnerJointPos;
+	@Unique private double simurail$captureGap;
+	@Unique private double simurail$initialCompression;
+	@Unique private volatile CouplerBuffer simurail$buffer = CouplerBuffer.NATIVE;
+	@Unique private GenericConstraintHandle simurail$bufferJoint;
+	@Unique private CouplerBuffer simurail$lastLocal, simurail$lastRemote;
+	@Unique private double simurail$restLength;
+
+	public CouplerBuffer simurail$buffer() { return simurail$buffer; }
+	public void simurail$buffer(CouplerBuffer value) { simurail$buffer = value; }
+
+	// Simurail creates the joint and refreshes its two local frames. Only the
+	// joint owner sets the longitudinal motor during capture and on edits.
+	@Inject(method = "sable$physicsTick", at = @At("TAIL"), require = 1)
+	private void simurail$applyBuffer(ServerSubLevel body, RigidBodyHandle handle, double dt, CallbackInfo ci) {
+		if (joint == null || !joint.isValid()) {
+			simurail$bufferJoint = null;
+			return;
+		}
+		var end = (AutomaticCouplerBlockEntity)(Object)this;
+		var peer = end.getCouplerPartner();
+		if (peer == null) return;
+		var remote = end.getLevel().getBlockEntity(peer) instanceof AutomaticCouplerOffset offset
+				? offset.simurail$buffer() : CouplerBuffer.NATIVE;
+		var local = simurail$buffer;
+		boolean current = simurail$bufferJoint == joint && simurail$restLength == lastJointLength;
+		boolean changed = !current || simurail$lastLocal != local || simurail$lastRemote != remote;
+		if (!changed && simurail$captureGap == 0 && simurail$initialCompression == 0) return;
+		simurail$bufferJoint = joint;
+		simurail$restLength = lastJointLength;
+		simurail$lastLocal = local;
+		simurail$lastRemote = remote;
+		var buffer = local.paired(remote);
+		double travel, omega, ratio;
+		if (buffer.travel() == 0) {
+			simurail$captureGap = 0;
+			simurail$initialCompression = 0;
+			if (!current) return;
+			var config = SimurailConfig.server().physics;
+			travel = 0.5;
+			omega = config.couplerSpringFrequency.get();
+			ratio = config.couplerSpringDampingRate.get();
+		} else {
+			travel = buffer.travel() / 1000.0;
+			omega = 2 * Math.PI * buffer.frequency() / 100.0;
+			ratio = buffer.damping() / 100.0;
+			// Native search can latch up to 187.5 mm before contact. Starting
+			// a short hard limit there would pull both cars together instantly.
+			double scale = end.getFacing().getAxis() == Direction.Axis.Z
+					? body.logicalPose().scale().z() : body.logicalPose().scale().x();
+			double gap = localJointPos.distance(localPartnerJointPos) * scale - lastJointLength;
+			if (changed) {
+				simurail$captureGap = Math.max(0, gap);
+				simurail$initialCompression = Math.max(0, -gap - travel);
+			}
+			// A loaded save or a shorter setting can already be past the stop.
+			simurail$initialCompression = Math.max(0, Math.min(-gap - travel, simurail$initialCompression));
+			simurail$captureGap = Math.max(0, Math.min(gap, simurail$captureGap - dt * 0.35));
+			if (simurail$captureGap > 0) ratio *= 0.15;
+		}
+		var axis = ConstraintJointAxis.LINEAR_X;
+		joint.setLimit(axis, lastJointLength - travel - simurail$initialCompression,
+				lastJointLength + Math.max(travel, simurail$captureGap));
+		joint.setMotor(axis, lastJointLength + simurail$captureGap, omega * omega, 2 * omega * ratio, false, 0);
+	}
 
 	@Unique private boolean simurail$collisionIndexed;
 	@Unique private static final String simurail$OFFSET_X_KEY = "simurail_brake_weakener_coupler_offset_x";
@@ -230,6 +305,8 @@ public abstract class AutomaticCouplerOffsetMixin implements AutomaticCouplerOff
 	private void simurail$readOffset(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket,
 			CallbackInfo callbackInfo) {
 		simurail$readOffset(tag);
+		if (!clientPacket && (simurail$equipment.electric() || !simurail$equipment.model().isEmpty()))
+			CarEndRecovery.watch((AutomaticCouplerBlockEntity)(Object)this);
 	}
 
 	@Inject(method = "writeToClipboard", at = @At("RETURN"), require = 0)
@@ -251,6 +328,7 @@ public abstract class AutomaticCouplerOffsetMixin implements AutomaticCouplerOff
 	@Unique
 	private void simurail$writeOffset(CompoundTag tag) {
 		simurail$equipment.write(tag);
+		simurail$buffer.write(tag);
 		tag.putBoolean("OmiyaTongueOpen", simurail$tongueOpen());
 		tag.putBoolean("OmiyaCouplerHeld", simurail$inhibited);
 		tag.putBoolean("OmiyaDualHead", simurail$dual);
@@ -263,6 +341,7 @@ public abstract class AutomaticCouplerOffsetMixin implements AutomaticCouplerOff
 	private void simurail$readOffset(CompoundTag tag) {
 		boolean wasCustom = simurail$customHead();
 		simurail$equipment = CouplerEquipment.read(tag);
+		simurail$buffer = CouplerBuffer.read(tag);
 		simurail$tongueOpen(tag.getBoolean("OmiyaTongueOpen"));
 		simurail$inhibited = tag.getBoolean("OmiyaCouplerHeld");
 		boolean wasDual = simurail$dual;

@@ -6,6 +6,8 @@ package com.crystaelix.simurail.addon;
  */
 public interface AutomaticCouplerOffset extends KnuckleLatch {
 
+	CouplerBuffer simurail$buffer();
+	void simurail$buffer(CouplerBuffer buffer);
 	CouplerEquipment simurail$equipment();
 	void simurail$equipment(CouplerEquipment equipment);
 	boolean simurail$inhibited();

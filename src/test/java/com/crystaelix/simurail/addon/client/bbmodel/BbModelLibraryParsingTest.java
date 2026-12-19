@@ -21,6 +21,11 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.crystaelix.simurail.addon.PantographModelTransform;
+import com.crystaelix.simurail.addon.PantographModelTransform.Axes;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import org.joml.Vector3f;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -499,6 +504,97 @@ public final class BbModelLibraryParsingTest {
 		var received=temporaryDirectory.resolve("received");
 		com.crystaelix.simurail.addon.bbmodel.BbModelPackages.unzip(archive,received);
 		assertArrayEquals(new byte[]{3}, Files.readAllBytes(received.resolve("wheel_mer.png")));
+	}
+
+	@Test
+	void pantographValidatesEachImportedModelSeparately() throws Exception {
+		JsonObject sample = JsonParser.parseString(Files.readString(Path.of("examples/cee-single-arm.bbmodel"))).getAsJsonObject();
+		var good = BbModelLibrary.Model.parse("single", temporaryDirectory, sample, 1L).pantograph();
+		assertTrue(good.error().isEmpty());
+		assertEquals(0, good.skin().timeAt(-100));
+		assertEquals(2, good.skin().timeAt(1000));
+
+		var clip = sample.getAsJsonArray("animations").get(0).getAsJsonObject();
+		clip.addProperty("loop", "loop");
+		var loop = BbModelLibrary.Model.parse("loop", temporaryDirectory, sample, 2L);
+		assertEquals("raise", loop.pantograph().error());
+		clip.addProperty("loop", "once");
+		for (var group : sample.getAsJsonArray("groups")) {
+			if (group.getAsJsonObject().get("name").getAsString().equals("contact"))
+				group.getAsJsonObject().addProperty("name", "wrong");
+		}
+		assertEquals("contact", BbModelLibrary.Model.parse("no_contact", temporaryDirectory, sample, 3L).pantograph().error());
+		assertEquals(2, good.skin().timeAt(1000));
+	}
+
+	@Test
+	void pantographAdjustmentsPersistIndependentlyAndAcceptOldSaves() {
+		var zero = PantographModelTransform.IDENTITY;
+		var tag = new CompoundTag();
+		tag.putString("OmiyaPantographModel", "legacy");
+		assertEquals(zero, PantographModelTransform.read(tag));
+		assertEquals(zero, PantographModelTransform.read(null));
+		var pose = zero.adjust(false, 0, 16).adjust(false, 0, 1).adjust(false, 1, -1).adjust(false, 2, -16)
+				.adjust(true, 0, -15).adjust(true, 1, 15).adjust(true, 1, 1).adjust(true, 2, -1);
+		assertEquals(new Axes(17, -1, -16), pose.offset());
+		assertEquals(new Axes(-15, 16, -1), pose.rotation());
+		pose.write(tag);
+		assertEquals(pose, PantographModelTransform.read(tag));
+		assertEquals(pose, pose.adjust(true, 0, Integer.MIN_VALUE));
+		assertEquals(pose, pose.adjust(false, 3, 1));
+		assertEquals(new PantographModelTransform(Axes.ZERO, pose.rotation()), pose.adjust(false, 1, 0));
+		assertEquals(new PantographModelTransform(pose.offset(), Axes.ZERO), pose.adjust(true, 1, 0));
+		tag.putIntArray("OmiyaPantographTransform", new int[]{1, 2});
+		assertEquals(zero, PantographModelTransform.read(tag));
+		tag.putIntArray("OmiyaPantographTransform", new int[]{999, -999, 0, -999, 999, 0});
+		var clamped = PantographModelTransform.read(tag);
+		assertEquals(new Axes(256, -256, 0), clamped.offset());
+		assertEquals(new Axes(-180, 180, 0), clamped.rotation());
+		assertEquals(clamped, clamped.adjust(false, 0, 16).adjust(true, 0, -15));
+		zero.write(tag);
+		assertEquals(1, tag.size());
+		assertEquals("legacy", tag.getString("OmiyaPantographModel"));
+	}
+
+	@Test
+	void modelTurnsAroundItsOwnOriginAndOffsetFollowsMountFacing() throws Exception {
+		var json = JsonParser.parseString(Files.readString(Path.of("examples/cee-single-arm.bbmodel"))).getAsJsonObject();
+		var skin = BbModelLibrary.Model.parse("single", temporaryDirectory, json, 1L).pantograph().skin();
+		var placement = new PantographModelTransform(new Axes(8, 16, -4), new Axes(0, 90, 0));
+		for (Direction facing : Direction.Plane.HORIZONTAL) {
+			var original = new PoseStack();
+			skin.applyMount(facing, PantographModelTransform.IDENTITY, original);
+			var adjusted = new PoseStack();
+			skin.applyMount(facing, placement, adjusted);
+			var expectedOrigin = original.last().pose().transformPosition(new Vector3f(.5f, 1f, -.25f));
+			var expectedTip = original.last().pose().transformPosition(new Vector3f(.5f, 1f, -1.25f));
+			assertTrue(expectedOrigin.equals(adjusted.last().pose().transformPosition(new Vector3f()), 1e-5f));
+			assertTrue(expectedTip.equals(adjusted.last().pose().transformPosition(new Vector3f(1, 0, 0)), 1e-5f));
+		}
+	}
+
+	@Test
+	void failedGeometryVisitUnwindsNestedPoses() throws Exception {
+		var model = BbModelLibrary.Model.parse("nested", temporaryDirectory, readFixture("/bbmodel/generic-complete.bbmodel"), 1L);
+		var visitorType = nestedClass("Visitor");
+		var error = new IllegalStateException("interrupted draw");
+		var visitor = java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{visitorType},
+				(proxy, method, args) -> switch (method.getName()) {
+					case "include" -> true;
+					case "element" -> throw error;
+					default -> null;
+				});
+		var visit = model.getClass().getDeclaredMethod("visit", PoseStack.class, BbModelAnimation.class,
+				double.class, org.joml.Matrix4f.class, visitorType);
+		visit.setAccessible(true);
+		var pose = new PoseStack();
+		pose.translate(2, 3, 4);
+		var initial = new org.joml.Matrix4f(pose.last().pose());
+		var thrown = org.junit.jupiter.api.Assertions.assertThrows(java.lang.reflect.InvocationTargetException.class,
+				() -> visit.invoke(model, pose, null, 0.0, null, visitor));
+		assertEquals(error, thrown.getCause());
+		assertTrue(pose.clear());
+		assertEquals(initial, pose.last().pose());
 	}
 
 	private Object parseMinimalModel(JsonObject texture, JsonObject resolution) throws Exception {

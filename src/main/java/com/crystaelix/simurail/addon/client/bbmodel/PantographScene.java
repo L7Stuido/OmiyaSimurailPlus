@@ -2,6 +2,12 @@ package com.crystaelix.simurail.addon.client.bbmodel;
 
 import com.george_vi.electroenergetics.content.railway_electrification.pantograph.PantographBlock;
 import com.george_vi.electroenergetics.content.railway_electrification.pantograph.PantographBlockEntity;
+import com.crystaelix.simurail.addon.PantographAppearance;
+import com.crystaelix.simurail.addon.PantographModelTransform;
+import com.crystaelix.simurail.addon.compat.PantographEditorCompat;
+import com.shanhaii.omiyadashpanels.pantograph.PantographOffsets;
+import com.shanhaii.omiyadashpanels.pantograph.client.PantographPositionScreen;
+import net.minecraft.world.phys.Vec3;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import com.simibubi.create.content.contraptions.behaviour.MovementContext;
@@ -19,9 +25,34 @@ import org.joml.Vector3d;
 public final class PantographScene {
     private PantographScene() {}
     static boolean isPantograph(BlockEntity be) { return be instanceof PantographBlockEntity; }
-    public static boolean custom(BlockState state) {
-        return CeePantographSkin.isActive() && state.getBlock() instanceof PantographBlock && !state.getValue(PantographBlock.DOUBLE);
+    public static boolean selected(BlockState state) {
+        return state.hasProperty(PantographAppearance.CUSTOM) && state.getValue(PantographAppearance.CUSTOM)
+                && !state.getValue(PantographBlock.DOUBLE);
     }
+    public static CeePantographSkin skin(PantographBlockEntity be) {
+        return selected(be.getBlockState()) && be instanceof PantographAppearance appearance
+                ? CeePantographSkin.resolve(appearance.simurail$modelId()) : null;
+    }
+    public static CeePantographSkin skin(MovementContext ctx) {
+        return selected(ctx.state) ? CeePantographSkin.resolve(PantographAppearance.read(ctx.blockEntityData)) : null;
+    }
+    public static PantographModelTransform transform(PantographBlockEntity be) {
+        return ((PantographAppearance) be).simurail$modelTransform();
+    }
+
+    public static PantographModelTransform transform(MovementContext ctx) {
+        return PantographModelTransform.read(ctx.blockEntityData);
+    }
+
+    public static Vec3 offset(PantographBlockEntity be) {
+        return PantographEditorCompat.AVAILABLE ? PantographPositionScreen.preview(be) : Vec3.ZERO;
+    }
+
+    public static Vec3 offset(MovementContext ctx) {
+        if (!PantographEditorCompat.AVAILABLE || ctx.blockEntityData == null) return Vec3.ZERO;
+        return PantographOffsets.fromFrame(PantographOffsets.read(ctx.blockEntityData), ctx.state.getValue(PantographBlock.FACING));
+    }
+
     public static float extension(PantographBlockEntity be, float tick) {
         return Mth.lerp(tick, be.prevExtensionState, be.currentExtensionState);
     }
@@ -30,8 +61,14 @@ public final class PantographScene {
     }
 
     static void stationary(List<TrainModelFrame.Instance> out, BlockEntity be, TrainModelFrame.Key key, Matrix4d world, float tick) {
-        if (be instanceof PantographBlockEntity pantograph && custom(be.getBlockState()))
-            out.add(CeePantographSkin.instance(key, world, be.getBlockState().getValue(PantographBlock.FACING), extension(pantograph, tick)));
+        if (!(be instanceof PantographBlockEntity pantograph)) return;
+        var skin = skin(pantograph);
+        if (skin != null) {
+            var offset = offset(pantograph);
+            var instance = skin.instance(key, world.translate(offset.x, offset.y, offset.z),
+                    be.getBlockState().getValue(PantographBlock.FACING), extension(pantograph, tick), transform(pantograph));
+            if (instance != null) out.add(instance);
+        }
     }
 
     static void actors(List<TrainModelFrame.Instance> out, ClientLevel level) {
@@ -42,7 +79,9 @@ public final class PantographScene {
             Matrix4d root = null;
             for (var actor : assembly.getActors()) {
                 var ctx = actor.getRight();
-                if (ctx == null || !custom(ctx.state) || assembly.isHiddenInPortal(ctx.localPos)) continue;
+                if (ctx == null || !selected(ctx.state) || assembly.isHiddenInPortal(ctx.localPos)) continue;
+                var skin = skin(ctx);
+                if (skin == null) continue;
                 if (root == null) {
                     var origin = new Vector3d(Mth.lerp(tick, carrier.xOld, carrier.getX()),
                             Mth.lerp(tick, carrier.yOld, carrier.getY()), Mth.lerp(tick, carrier.zOld, carrier.getZ()));
@@ -53,8 +92,10 @@ public final class PantographScene {
                 }
                 var pos = ctx.localPos;
                 var key = new TrainModelFrame.Key(level.dimension().location(), carrier.getUUID(), pos);
-                out.add(CeePantographSkin.instance(key, new Matrix4d(root).translate(pos.getX(), pos.getY(), pos.getZ()),
-                        ctx.state.getValue(PantographBlock.FACING), extension(ctx, tick)));
+                var offset = offset(ctx);
+                var instance = skin.instance(key, new Matrix4d(root).translate(pos.getX() + offset.x, pos.getY() + offset.y, pos.getZ() + offset.z),
+                        ctx.state.getValue(PantographBlock.FACING), extension(ctx, tick), transform(ctx));
+                if (instance != null) out.add(instance);
             }
         }
     }

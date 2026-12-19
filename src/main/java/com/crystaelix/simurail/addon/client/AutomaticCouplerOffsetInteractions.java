@@ -21,6 +21,12 @@ public final class AutomaticCouplerOffsetInteractions {
 
 	private AutomaticCouplerOffsetInteractions() {}
 
+	// Minecraft repeats use every four ticks. A held press must not re-arm
+	// the coupler it just released. The next physical press sets keyUse again.
+	public static void consumeBasePress() {
+		Minecraft.getInstance().options.keyUse.setDown(false);
+	}
+
 	@SubscribeEvent
 	public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
 		if(!event.getEntity().isLocalPlayer()

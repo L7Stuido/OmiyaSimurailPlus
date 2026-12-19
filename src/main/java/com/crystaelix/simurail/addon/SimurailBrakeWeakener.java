@@ -36,10 +36,14 @@ public final class SimurailBrakeWeakener {
 		SimurailBrakeWeakenerParticles.register(modEventBus);
 		SimurailBrakeWeakenerSounds.register(modEventBus);
 		SimurailBrakeWeakenerPackets.register();
+		if (ModList.get().isLoaded("electroenergetics") && !com.crystaelix.simurail.addon.compat.PantographEditorCompat.AVAILABLE)
+			NeoForge.EVENT_BUS.addListener(PantographAppearance::keepWrenchTarget);
 		NeoForge.EVENT_BUS.addListener(CouplerSettings::interact);
 		NeoForge.EVENT_BUS.addListener(BbModelServerSync::onServerTick);
 		NeoForge.EVENT_BUS.addListener(BbModelServerSync::onLogout);
+		NeoForge.EVENT_BUS.addListener(BbModelServerSync::onStop);
 		NeoForge.EVENT_BUS.addListener(BogeyRecoveryScheduler::onServerTick);
+		NeoForge.EVENT_BUS.addListener(CarEndRecovery::onServerTick);
 		NeoForge.EVENT_BUS.addListener(BogeyRecoveryScheduler::onLevelUnload);
 		NeoForge.EVENT_BUS.addListener(BogeyRecoveryScheduler::onServerStopped);
 		modContainer.registerConfig(ModConfig.Type.SERVER, SimurailBrakeWeakenerConfig.SPEC);

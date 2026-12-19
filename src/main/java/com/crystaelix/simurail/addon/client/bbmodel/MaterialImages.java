@@ -182,7 +182,7 @@ final class MaterialImages {
         } catch (IOException | IllegalArgumentException ex) { return null; }
         if (data == null) return null;
         bytes += data.length;
-        if (bytes > BbModelLibrary.MAX_MODEL_BYTES) throw new IOException("Texture data exceeds 8 MiB");
+        if (bytes > BbModelLibrary.MAX_MODEL_BYTES) throw new IOException("Texture data exceeds 50 MiB");
         try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
             var readers = ImageIO.getImageReaders(stream);
             if (!readers.hasNext()) return null;

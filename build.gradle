@@ -26,8 +26,8 @@ repositories {
 
 def mcVersion = "1.21.1"
 def modId = "simurail_brake_weakener"
-def modVersion = "1.0.33-Astra-1205"
-def releaseLabel = "Astra1.0.33-1205"
+def modVersion = "1.0.55-Astra-1205-model50-perf1"
+def releaseLabel = "Astra1.0.55-1205-model50-perf1"
 
 // FML 4 requires the internal version to start with a digit (ModInfo.VALID_VERSION).
 if (!(modVersion ==~ /^\d+.*/)) {
@@ -141,6 +141,7 @@ dependencies {
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	testRuntimeOnly "org.junit.platform:junit-platform-console"
 	testImplementation files("compile-deps/photomancy-1.0.27.jar")
+	testImplementation files(fileTree(sableCompileDepsDir) { include "sable-companion-*.jar" }).builtBy(extractSableCompileDeps)
 }
 
 tasks.withType(Test).configureEach {
@@ -169,6 +170,8 @@ tasks.register("bbmodelTest", JavaExec) {
 			"--select-class", "com.crystaelix.simurail.addon.RailJointSuspensionIsolationTest",
 			"--select-class", "com.crystaelix.simurail.addon.VerticalSuspensionSupportTest",
 			"--select-class", "com.crystaelix.simurail.addon.CouplerLengthsTest",
+			"--select-class", "com.crystaelix.simurail.addon.SmokeEmitterTransformTest",
+			"--select-class", "com.crystaelix.simurail.addon.CustomGangwayTest",
 			"--select-class", "com.crystaelix.simurail.addon.ModVersionMetadataTest"
 }
 
@@ -178,9 +181,6 @@ tasks.named("test") {
 }
 
 processResources {
-	from("examples/cee-single-arm.bbmodel") {
-		into "resourcepacks/cee_single_arm/assets/simurail_brake_weakener/pantograph"
-	}
 	inputs.property "version", project.version
 	filesMatching("META-INF/neoforge.mods.toml") {
 		expand "version": project.version
