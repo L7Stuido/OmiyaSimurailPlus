@@ -2,6 +2,7 @@ package com.crystaelix.simurail.addon;
 
 import com.crystaelix.simurail.addon.network.CustomGangwayPacket;
 import com.crystaelix.simurail.addon.network.SteamWheelPacket;
+import com.crystaelix.simurail.addon.network.RunningJointPacket;
 import com.crystaelix.simurail.addon.network.VerticalSuspensionStrengthPacket;
 import com.crystaelix.simurail.addon.network.AutomaticCouplerOffsetPacket;
 import com.crystaelix.simurail.addon.network.CouplerGangwayMenuPacket;
@@ -35,6 +36,7 @@ public final class SimurailBrakeWeakenerPackets {
 	private SimurailBrakeWeakenerPackets() {}
 
 	public static void register() {
+		INSTANCE.registerClientbound(RunningJointPacket.TYPE, RunningJointPacket.CODEC, RunningJointPacket::handle);
 		INSTANCE.registerClientbound(SteamWheelPacket.TYPE, SteamWheelPacket.CODEC, SteamWheelPacket::handle);
 		INSTANCE.registerClientbound(GangwayFrameOffsetSyncPacket.TYPE,
 				GangwayFrameOffsetSyncPacket.CODEC, GangwayFrameOffsetSyncPacket::handle);

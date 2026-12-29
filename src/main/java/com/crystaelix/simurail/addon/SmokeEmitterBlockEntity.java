@@ -1,5 +1,6 @@
 package com.crystaelix.simurail.addon;
 
+import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Set;
@@ -28,6 +29,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -49,7 +51,7 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	private static final int MAX_AUTOMATIC_ACTIVE_BURSTS = 32;
 	private static final double METRES_PER_AUTOMATIC_BURST = 10.0D;
 	private static final double PAIR_SEARCH_DISTANCE_SQUARED = 32.0D * 32.0D;
-	private static final double STOPPED_SPEED = 0.05D;
+	private static final double STOPPED_SPEED = DieselExhaust.STOPPED_SPEED;
 	private static final double ACCELERATION_STEP = 0.0005D;
 	private static final double SPEED_STEP = 0.01D;
 	private static final Set<SmokeEmitterBlockEntity> LOADED_EMITTERS = ConcurrentHashMap.newKeySet();
@@ -68,9 +70,29 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	private boolean automaticWasRunning;
 	private boolean pairedAutomaticModeActive;
 	private boolean fourBeat;
+	private boolean diesel;
+	private final DieselExhaust exhaust = new DieselExhaust();
+	private long dieselInputUntil;
+	private boolean engineRunning;
+	private double rpmRatio;
+	private double engineLoad;
 	private net.minecraft.core.BlockPos driverPos;
 
 	public boolean fourBeat() { return fourBeat; }
+	public boolean diesel() { return diesel; }
+
+	void setDieselInput(boolean running, double rpm, double load) {
+		if (dieselInputUntil <= level.getGameTime()) resetAutomaticBursts();
+		engineRunning = running;
+		rpmRatio = Math.clamp(rpm, 0, 1);
+		engineLoad = Math.clamp(load, 0, 1);
+		dieselInputUntil = level.getGameTime() + SmokeEmitterAccess.INPUT_TICKS;
+	}
+
+	void clearDieselInput() {
+		exhaust.reset();
+		dieselInputUntil = 0;
+	}
 
 	public void setFourBeat(boolean enabled) {
 		fourBeat = enabled && isAutomatic();
@@ -90,12 +112,19 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	@Override
 	public void tick() {
 		super.tick();
-		if (level == null || level.isClientSide()) {
+		if (level == null || level.isClientSide() || isRemoved() || !level.hasChunkAt(worldPosition)
+				|| level.getBlockEntity(worldPosition) != this) {
 			return;
 		}
 
 		boolean powered = DriveBySableSmokeInput.isPowered(level, worldPosition)
 				|| level.hasNeighborSignal(worldPosition);
+		if (diesel && level.getGameTime() < dieselInputUntil) {
+			// An external engine can idle at a standstill. The automatic
+			// emitter's redstone/cable cut-off still takes priority.
+			if (engineRunning && !(isAutomatic() && powered)) emitDiesel(DieselExhaust.puff(density, rpmRatio, engineLoad));
+			return;
+		}
 		if (!isAutomatic()) {
 			resetAutomaticBursts();
 			if (powered) {
@@ -106,10 +135,59 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 		tickAutomaticEmitter(powered);
 	}
 
+	private void emitDiesel(DieselExhaust.Puff puff) {
+		if (puff.count() > 0) emitSmoke(puff.count(), puff.soot(), puff.speedScale());
+	}
+
+	// DP owns the 16-tick snapshot TTL. Never extend it by copying a sample into
+	// the explicit ten-tick input, which has its own independently refreshed lease.
+	private static final class VehicleEngine {
+		private static final Method SAMPLE = lookup("sample", BlockEntity.class);
+		// DP audio.3 separated the engine bit from cab inputs. Its engineRunning
+		// and sample methods read the same UUID-checked, expiring frame. Probe
+		// the API once so load, running and rpm always come from a single read.
+		private static final boolean PHYSICAL = lookup("engineRunning", Level.class, BlockPos.class) != null;
+
+		private static Method lookup(String name, Class<?>... arguments) {
+			try {
+				Class<?> api = Class.forName("com.shanhaii.omiyadashpanels.api.VehicleAudioAccess");
+				return api.getMethod(name, arguments);
+			} catch (ReflectiveOperationException | LinkageError unavailable) {
+				return null;
+			}
+		}
+
+		static float[] sample(BlockEntity emitter) {
+			if (SAMPLE == null) return null;
+			try {
+				if (SAMPLE.invoke(null, emitter) instanceof float[] frame) return frame;
+			} catch (ReflectiveOperationException | LinkageError unavailable) {
+				// A missing bridge leaves the existing travel scheduler in control.
+			}
+			return null;
+		}
+	}
+
 	private void tickAutomaticEmitter(boolean powered) {
 		if (powered) {
+			exhaust.reset();
 			resetAutomaticBursts();
 			return;
+		}
+
+		if (diesel && Sable.HELPER.getContaining(this) instanceof ServerSubLevel body) {
+			if (body.isRemoved() || body.getLevel() != level) {
+				exhaust.reset();
+				resetAutomaticBursts();
+				return;
+			}
+			var puff = exhaust.sample(body.getUniqueId(), level.getGameTime(), finiteSpeed(body), density,
+					VehicleEngine.sample(this), VehicleEngine.PHYSICAL);
+			if (puff != null) {
+				resetAutomaticBursts();
+				emitDiesel(puff);
+				return;
+			}
 		}
 
 		if (fourBeat) {
@@ -293,8 +371,16 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	}
 
 	@Override
+	public void onChunkUnloaded() {
+		clearDieselInput();
+		resetAutomaticBursts();
+		super.onChunkUnloaded();
+	}
+
+	@Override
 	public void invalidate() {
 		LOADED_EMITTERS.remove(this);
+		clearDieselInput();
 		resetAutomaticBursts();
 		super.invalidate();
 	}
@@ -332,6 +418,16 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	}
 
 	public void setSettings(int maximumDistance, int density, int emissionSpeed, int emissionAcceleration) {
+		setSettings(maximumDistance, density, emissionSpeed, emissionAcceleration, fourBeat, diesel);
+	}
+
+	public void setSettings(int maximumDistance, int density, int emissionSpeed, int emissionAcceleration,
+			boolean fourBeat, boolean diesel) {
+		boolean useBeats = fourBeat && isAutomatic();
+		if (useBeats != this.fourBeat) resetAutomaticBursts();
+		if (this.diesel != diesel) clearDieselInput();
+		this.fourBeat = useBeats;
+		this.diesel = diesel;
 		this.maximumDistance = Mth.clamp(maximumDistance, MIN_DISTANCE, MAX_DISTANCE);
 		this.density = Mth.clamp(density, MIN_DENSITY, MAX_DENSITY);
 		this.emissionSpeed = Mth.clamp(emissionSpeed, MIN_EMISSION_SPEED, MAX_EMISSION_SPEED);
@@ -379,6 +475,10 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	private void emitSmoke() { emitSmoke(density); }
 
 	private void emitSmoke(int particleCount) {
+		emitSmoke(particleCount, diesel ? DirectionalPuffSmokeParticleData.MAX_SOOT : 0, 1);
+	}
+
+	private void emitSmoke(int particleCount, int soot, double speedScale) {
 		if (!(level instanceof ServerLevel serverLevel)) {
 			return;
 		}
@@ -415,10 +515,10 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 		}
 		direction.normalize();
 
-		double speed = emissionSpeed * SPEED_STEP;
+		double speed = emissionSpeed * SPEED_STEP * speedScale;
 		double acceleration = emissionAcceleration * ACCELERATION_STEP;
 		var batch = new DirectionalPuffSmokeParticleData(direction.x * speed, direction.y * speed, direction.z * speed,
-				direction.x * acceleration, direction.y * acceleration, direction.z * acceleration, maximumDistance, particleCount);
+				direction.x * acceleration, direction.y * acceleration, direction.z * acceleration, maximumDistance, particleCount, soot);
 		// Vanilla count zero passes the three offsets as a velocity. Keep it separate from the
 		// nozzle jet so that the train's movement never consumes the configured spray distance.
 		for (ServerPlayer player : particleLevel.players()) {
@@ -442,6 +542,7 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
 		super.write(tag, registries, clientPacket);
 		transform.write(tag);
+		tag.putBoolean("OmiyaDieselSmoke", diesel);
 		if (fourBeat) tag.putBoolean("OmiyaFourBeat", true);
 		tag.putInt("maximum_distance", maximumDistance);
 		tag.putInt("density", density);
@@ -453,6 +554,9 @@ public final class SmokeEmitterBlockEntity extends SmartBlockEntity implements M
 	protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
 		super.read(tag, registries, clientPacket);
 		transform = SmokeEmitterTransform.read(tag);
+		clearDieselInput();
+		resetAutomaticBursts();
+		diesel = tag.getBoolean("OmiyaDieselSmoke");
 		fourBeat = isAutomatic() && tag.getBoolean("OmiyaFourBeat");
 		maximumDistance = Mth.clamp(tag.contains("maximum_distance") ? tag.getInt("maximum_distance") : 6,
 				MIN_DISTANCE, MAX_DISTANCE);

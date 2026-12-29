@@ -31,6 +31,10 @@ public final class CustomGangwayBlockEntity extends SmartBlockEntity implements 
     private AABB bounds;
     private List<BoundingBox3dc> floor;
     private boolean registered;
+    private boolean outside;
+
+    /** One independent mount of each layer can share the same mechanical coupler. */
+    public boolean outside() { return outside; }
 
     public CustomGangwayBlockEntity(BlockPos pos, BlockState state) {
         super(SimurailBrakeWeakenerBlocks.CUSTOM_GANGWAY_ENTITY.get(), pos, state);
@@ -84,7 +88,7 @@ public final class CustomGangwayBlockEntity extends SmartBlockEntity implements 
     private CustomGangwayBlockEntity boundTo(BlockPos hook) {
         CustomGangwayBlockEntity found = null;
         for (var be : LOADED) {
-            if (be.level != level || be.isRemoved() || !be.hookPos().equals(hook)
+            if (be.level != level || be.isRemoved() || be.outside != outside || !be.hookPos().equals(hook)
                     || !be.accepts(be.settings.hook()) || level.getBlockEntity(be.worldPosition) != be) continue;
             if (found != null) return null;
             found = be;
@@ -112,7 +116,7 @@ public final class CustomGangwayBlockEntity extends SmartBlockEntity implements 
     }
 
     // Sable can replace a BE via setBlockEntity without invoking NeoForge onLoad.
-    void registerMount() {
+    public void registerMount() {
         if (registered || isRemoved() || level.getBlockEntity(worldPosition) != this) return;
         LOADED.add(this);
         registered = true;
@@ -139,7 +143,7 @@ public final class CustomGangwayBlockEntity extends SmartBlockEntity implements 
         registerMount();
         if (partner != null) {
             var other = getGangwayPartner();
-            if (other == null || !worldPosition.equals(other.partner) || !other.hookPos().equals(coupledTo())
+            if (other == null || other.outside != outside || !worldPosition.equals(other.partner) || !other.hookPos().equals(coupledTo())
                     || !other.accepts(other.settings.hook())) removeGangwayPartner();
         } else if ((level.getGameTime() + worldPosition.asLong()) % 5 == 0) {
             connect(false);
@@ -212,6 +216,7 @@ public final class CustomGangwayBlockEntity extends SmartBlockEntity implements 
     @Override protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         settings.write(tag);
+        if (outside) tag.putBoolean("OmiyaGangwayOutside", true);
         if (clientPacket && partner != null) tag.put("OmiyaGangwayPeer", NbtUtils.writeBlockPos(partner));
     }
 
@@ -219,6 +224,7 @@ public final class CustomGangwayBlockEntity extends SmartBlockEntity implements 
         super.read(tag, registries, clientPacket);
         spanTick = Long.MIN_VALUE;
         settings = GangwaySettings.read(tag);
+        outside = tag.getBoolean("OmiyaGangwayOutside");
         if (clientPacket || level != null && level.isClientSide && tag.contains("OmiyaGangwayPeer")) {
             partner = NbtUtils.readBlockPos(tag, "OmiyaGangwayPeer").orElse(null);
         } else {

@@ -6,6 +6,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 public interface KnuckleLatch {
+    boolean simurail$validCouplerJoint();
+    void simurail$clearDisconnectHold();
+    java.util.UUID getCouplerPartnerSubLevelID();
     boolean simurail$tongueOpen();
     void simurail$tongueOpen(boolean open);
     float simurail$tonguePose(float partialTick);

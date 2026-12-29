@@ -159,6 +159,10 @@ public final class CouplerSettings {
         Action action = turn ? Action.TURN : actionAt(be, event.getHitVec().getLocation());
         boolean operate = event.getHand() == InteractionHand.MAIN_HAND && event.getItemStack().isEmpty()
                 && action != null && (!player.isShiftKeyDown() || acceptsShiftedBase(be, action));
+        if (CouplerTrace.enabled() && event.getLevel().isClientSide()) {
+            CouplerTrace.interaction(player, "BLOCK hand=" + event.getHand() + " send=" + (operate || turn)
+                    + " action=" + action, event.getHitVec());
+        }
         if (operate || turn) {
             if (event.getLevel().isClientSide()) {
                 if (action == Action.RELEASE_BASE)

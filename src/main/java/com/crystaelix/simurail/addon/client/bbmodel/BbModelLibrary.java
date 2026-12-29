@@ -27,6 +27,7 @@ import com.crystaelix.simurail.addon.client.bbmodel.TrainModelFrame.*;
 import org.joml.Vector3f;
 import com.crystaelix.simurail.addon.GangwaySpan;
 import com.crystaelix.simurail.addon.SteamWheel;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import com.crystaelix.simurail.addon.bbmodel.BbModelPackages;
 import com.crystaelix.simurail.addon.bbmodel.BlueprintModelArchive;
 import java.util.function.Supplier;
@@ -588,12 +589,17 @@ public final class BbModelLibrary {
 
 	public static boolean renderSteamBogey(String id, PoseStack pose, MultiBufferSource buffers, int light, int overlay,
 			String animation, SteamWheel.Frame frame, Supplier<Matrix4f> bodyPose) {
+		return renderSteamBogey(id, pose, buffers, light, overlay, animation, frame, bodyPose, null);
+	}
+
+	public static boolean renderSteamBogey(String id, PoseStack pose, MultiBufferSource buffers, int light, int overlay,
+			String animation, SteamWheel.Frame frame, Supplier<Matrix4f> bodyPose, BlockEntity bogey) {
 		Model model = MODELS.get(id);
 		if (model == null || !model.isRenderable()) return false;
 		Matrix4f body = bodyPose != null && model.hasLinks() ? bodyPose.get() : null;
 		var clip = model.animation(animation);
 		model.render(pose, buffers, light, overlay, clip == null ? null : clip.steam(frame),
-				steamTime(clip, frame), body, BogeyVertexBuffer.supportsDirectDraw());
+				steamTime(clip, frame), body, BogeyVertexBuffer.supportsDirectDraw(), bogey);
 		return true;
 	}
 
@@ -609,10 +615,21 @@ public final class BbModelLibrary {
 
 	private static boolean renderBogey(String id, PoseStack poseStack, MultiBufferSource buffers, int light, int overlay,
 			String animation, double time, Supplier<Matrix4f> bodyPose, boolean gpu) {
+		return renderMountedBogey(id, poseStack, buffers, light, overlay, animation, time, bodyPose, null, gpu);
+	}
+
+	public static boolean renderMountedBogey(String id, PoseStack poseStack, MultiBufferSource buffers, int light, int overlay,
+			String animation, double time, Supplier<Matrix4f> bodyPose, BlockEntity bogey) {
+		return renderMountedBogey(id, poseStack, buffers, light, overlay, animation, time, bodyPose, bogey,
+				bogey != null && BogeyVertexBuffer.supportsDirectDraw());
+	}
+
+	private static boolean renderMountedBogey(String id, PoseStack poseStack, MultiBufferSource buffers, int light, int overlay,
+			String animation, double time, Supplier<Matrix4f> bodyPose, BlockEntity bogey, boolean gpu) {
 		Model model = MODELS.get(id);
 		if(model == null || !model.isRenderable()) return false;
 		Matrix4f body = bodyPose != null && !model.links.isEmpty() ? bodyPose.get() : null;
-		model.render(poseStack, buffers, light, overlay, model.animation(animation), time, body, gpu);
+		model.render(poseStack, buffers, light, overlay, model.animation(animation), time, body, gpu, bogey);
 		return true;
 	}
 
@@ -763,6 +780,8 @@ public final class BbModelLibrary {
 		private volatile boolean closed;
 		private CeePantographSkin.Binding pantograph;
 		private GpuPlan gpuPlan;
+		private final boolean snowMarked;
+		private List<List<SnowFace>> snowFaces;
 		private GangwayMesh gangway;
 		private boolean gpuUnavailable;
 		private final Map<PoseMode, PosePlan> posePlans = new HashMap<>();
@@ -774,6 +793,7 @@ public final class BbModelLibrary {
 			this.id = id; this.elements = elements; this.roots = roots; this.textures = textures;
 			this.animations = animations;
 			this.links = Link.bind(roots);
+			snowMarked = elements.stream().anyMatch(e -> e.snow != null);
 			List<Geometry> meshes = new ArrayList<>();
 			for(int i = 0; i < elements.size(); i++) meshes.add(elements.get(i).bake(i, textures));
 			geometry = List.copyOf(meshes);
@@ -882,10 +902,38 @@ public final class BbModelLibrary {
 
 		void render(PoseStack pose, MultiBufferSource buffers, int light, int overlay, BbModelAnimation clip,
 				double time, Matrix4f body) {
-			render(pose, buffers, light, overlay, clip, time, body, false);
+			render(pose, buffers, light, overlay, clip, time, body, false, null);
 		}
 
 		private void render(PoseStack pose, MultiBufferSource buffers, int light, int overlay, BbModelAnimation clip,
+				double time, Matrix4f body, boolean gpu, BlockEntity bogey) {
+			renderBase(pose, buffers, light, overlay, clip, time, body, gpu);
+			if (!snowMarked || bogey == null) return;
+			float amount = BogeySnow.amount(bogey);
+			if (amount <= 0) return;
+			if (snowFaces == null) snowFaces = bakeSnow();
+			var writer = new SnowWriter(buffers, light, overlay, amount);
+			visit(pose, clip, time, body, (index, stack) -> {
+				for (var face : snowFaces.get(index)) writer.draw(face, stack.last());
+			});
+		}
+
+		private List<List<SnowFace>> bakeSnow() {
+			List<List<SnowFace>> result = new ArrayList<>(Collections.nCopies(elements.size(), List.of()));
+			visit(new PoseStack(), null, 0, null, (index, stack) -> {
+				var mark = elements.get(index).snow;
+				if (mark == null) return;
+				List<SnowFace> faces = new ArrayList<>();
+				for (var batch : geometry.get(index).batches) {
+					if (batch.texture.base.translucent()) continue;
+					for (var quad : batch.quads) SnowFace.bake(quad, stack.last(), mark, faces);
+				}
+				result.set(index, List.copyOf(faces));
+			});
+			return result;
+		}
+
+		private void renderBase(PoseStack pose, MultiBufferSource buffers, int light, int overlay, BbModelAnimation clip,
 				double time, Matrix4f body, boolean gpu) {
 			for(Texture texture : textures) texture.prepare();
 			GpuPlan plan = gpu ? gpuPlan() : null;
@@ -1177,6 +1225,65 @@ public final class BbModelLibrary {
 		}
 	}
 
+	// Project once in the model's rest pose so grain stays fixed to moving parts.
+	private record SnowVertex(float x, float y, float z, float u, float v, float opacity) {}
+	private record SnowFace(SnowVertex a, SnowVertex b, SnowVertex c, SnowVertex d, float nx, float ny, float nz) {
+		static void bake(Quad q, PoseStack.Pose rest, BogeySnow mark, List<SnowFace> out) {
+			Vector3f n = rest.transformNormal(q.nx, q.ny, q.nz, new Vector3f()).normalize();
+			if (!n.isFinite() || n.y <= -.35f) return;
+			var a = position(q.a, rest);
+			var b = position(q.b, rest);
+			var c = position(q.c, rest);
+			var d = position(q.d, rest);
+			float top = Math.max(Math.max(a.y, b.y), Math.max(c.y, d.y));
+			out.add(new SnowFace(vertex(q, q.a, a, n, top, mark), vertex(q, q.b, b, n, top, mark),
+					vertex(q, q.c, c, n, top, mark), vertex(q, q.d, d, n, top, mark), q.nx, q.ny, q.nz));
+		}
+
+		private static Vector3f position(Vertex v, PoseStack.Pose rest) {
+			return rest.pose().transformPosition(v.x(), v.y(), v.z(), new Vector3f());
+		}
+
+		private static SnowVertex vertex(Quad q, Vertex v, Vector3f p, Vector3f n, float top, BogeySnow mark) {
+			float edge = Math.clamp(1 - (top - p.y) * 12, 0f, 1f);
+			float u = Math.abs(n.x) > Math.abs(n.z) && Math.abs(n.x) >= n.y ? p.z : p.x;
+			float t = n.y > Math.max(Math.abs(n.x), Math.abs(n.z)) ? p.z : p.y;
+			float lift = .0015f;
+			return new SnowVertex(v.x() + lift * q.nx, v.y() + lift * q.ny, v.z() + lift * q.nz,
+					u, t, mark.coverage(n.y, edge));
+		}
+	}
+
+	private static final class SnowWriter {
+		private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(
+				"simurail_brake_weakener", "textures/misc/bogey_snow.png");
+		private final VertexConsumer buffer;
+		private final int light, overlay;
+		private final float alpha;
+		private final Vector3f normal = new Vector3f(), point = new Vector3f();
+
+		SnowWriter(MultiBufferSource buffers, int light, int overlay, float amount) {
+			buffer = buffers.getBuffer(RenderType.entityTranslucentCull(TEXTURE));
+			this.light = light;
+			this.overlay = overlay;
+			alpha = 255 * amount;
+		}
+
+		void draw(SnowFace face, PoseStack.Pose pose) {
+			pose.transformNormal(face.nx, face.ny, face.nz, normal);
+			vertex(face.a, pose.pose());
+			vertex(face.b, pose.pose());
+			vertex(face.c, pose.pose());
+			vertex(face.d, pose.pose());
+		}
+
+		private void vertex(SnowVertex v, Matrix4f pose) {
+			pose.transformPosition(v.x, v.y, v.z, point);
+			int color = Math.round(v.opacity * alpha) << 24 | 0xffffff;
+			buffer.addVertex(point.x, point.y, point.z, color, v.u, v.v, overlay, light, normal.x, normal.y, normal.z);
+		}
+	}
+
 	private static final class QuadWriter {
 		private final Vector3f normal = new Vector3f(), point = new Vector3f();
 
@@ -1352,10 +1459,12 @@ public final class BbModelLibrary {
 		private final Map<String, float[]> meshVertices;
 		private final List<MeshFace> meshFaces;
 		private final boolean mesh, visible, exported;
+		private final BogeySnow snow;
 
 		private Element(String uuid, float[] from, float[] to, float[] origin, float[] rotation, String axis,
 				Map<String, Face> faces, Map<String, float[]> meshVertices, List<MeshFace> meshFaces,
-				boolean mesh, boolean visible, boolean exported) {
+				boolean mesh, boolean visible, boolean exported, BogeySnow snow) {
+			this.snow = snow;
 			this.uuid=uuid; this.from=from; this.to=to; this.origin=origin; this.rotation=rotation; this.axis=axis;
 			this.faces=faces; this.meshVertices=meshVertices; this.meshFaces=meshFaces;
 			this.mesh=mesh; this.visible=visible; this.exported=exported;
@@ -1416,7 +1525,8 @@ public final class BbModelLibrary {
 			}
 			if(!isFinite(rotation)) throw new IllegalArgumentException("bbmodel element rotation is invalid");
 			return new Element(uuid(o), from, to, origin, rotation, axis, faces, meshVertices, meshFaces, mesh,
-					enabled(o, "visibility", true), enabled(o, "export", true));
+					enabled(o, "visibility", true), enabled(o, "export", true),
+					o.has("name") && o.get("name").isJsonPrimitive() ? BogeySnow.parse(o.get("name").getAsString()) : null);
 		}
 
 		private static Map<String, float[]> parseMeshVertices(JsonObject object) {

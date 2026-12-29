@@ -16,7 +16,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * Client-to-server smoke-emitter settings.
  */
 public record SmokeEmitterSettingsPacket(BlockPos pos, int maximumDistance, int density, int emissionSpeed,
-		int emissionAcceleration, boolean fourBeat)
+		int emissionAcceleration, boolean fourBeat, boolean diesel)
 		implements CustomPacketPayload {
 
 	public static final Type<SmokeEmitterSettingsPacket> TYPE = new Type<>(
@@ -27,8 +27,13 @@ public record SmokeEmitterSettingsPacket(BlockPos pos, int maximumDistance, int 
 			ByteBufCodecs.VAR_INT, SmokeEmitterSettingsPacket::density,
 			ByteBufCodecs.VAR_INT, SmokeEmitterSettingsPacket::emissionSpeed,
 			ByteBufCodecs.VAR_INT, SmokeEmitterSettingsPacket::emissionAcceleration,
-			ByteBufCodecs.BOOL, SmokeEmitterSettingsPacket::fourBeat,
-			SmokeEmitterSettingsPacket::new);
+			ByteBufCodecs.BYTE, SmokeEmitterSettingsPacket::flags,
+			(pos, distance, density, speed, acceleration, flags) -> new SmokeEmitterSettingsPacket(
+					pos, distance, density, speed, acceleration, (flags & 1) != 0, (flags & 2) != 0));
+
+	private byte flags() {
+		return (byte)((fourBeat ? 1 : 0) | (diesel ? 2 : 0));
+	}
 
 	@Override
 	public Type<SmokeEmitterSettingsPacket> type() {
@@ -41,8 +46,7 @@ public record SmokeEmitterSettingsPacket(BlockPos pos, int maximumDistance, int 
 		}
 		SmokeEmitterBlockEntity emitter = menu.editableSource(context.player());
 		if (emitter != null) {
-			emitter.setSettings(maximumDistance, density, emissionSpeed, emissionAcceleration);
-			if (emitter.fourBeat() != fourBeat) emitter.setFourBeat(fourBeat);
+			emitter.setSettings(maximumDistance, density, emissionSpeed, emissionAcceleration, fourBeat, diesel);
 		}
 	}
 }

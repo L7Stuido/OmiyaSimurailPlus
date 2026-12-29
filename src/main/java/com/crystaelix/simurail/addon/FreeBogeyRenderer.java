@@ -169,13 +169,13 @@ public final class FreeBogeyRenderer {
                 if (bogey != null && bogey.getLevel() != null && SteamWheel.enabled(data)) {
                     var frame = ((SteamWheel.Carrier)bogey).simurail$steamWheel().mounted(bogey, partialTick);
                     var steam = loader.getMethod("renderSteamBogey", String.class, PoseStack.class, MultiBufferSource.class,
-                            int.class, int.class, String.class, SteamWheel.Frame.class, Supplier.class);
-                    return (boolean)steam.invoke(null, id, pose, buffers, light, overlay, animation, frame, bodyPose);
+                            int.class, int.class, String.class, SteamWheel.Frame.class, Supplier.class, net.minecraft.world.level.block.entity.BlockEntity.class);
+                    return (boolean)steam.invoke(null, id, pose, buffers, light, overlay, animation, frame, bodyPose, bogey);
                 }
                 double time = FreeBogeyAnimationClock.sample(id, data, wheelAngle, 0.5);
-                var method = loader.getMethod(bogey == null ? "renderBogey" : "renderWorldBogey", String.class, PoseStack.class, MultiBufferSource.class,
-                        int.class, int.class, String.class, double.class, Supplier.class);
-                Object rendered = method.invoke(null, id, pose, buffers, light, overlay, animation, time, bodyPose);
+                var method = loader.getMethod("renderMountedBogey", String.class, PoseStack.class, MultiBufferSource.class,
+                        int.class, int.class, String.class, double.class, Supplier.class, net.minecraft.world.level.block.entity.BlockEntity.class);
+                Object rendered = method.invoke(null, id, pose, buffers, light, overlay, animation, time, bodyPose, bogey);
                 return !(rendered instanceof Boolean b) || b;
             }
             finally {

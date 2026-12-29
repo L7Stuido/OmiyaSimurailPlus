@@ -249,12 +249,17 @@ public abstract class PhysicsBogeyMenuBbModelMixin {
 
     @Inject(method = "updateType", at = @At("TAIL"), require = 0)
     private void simurail$restoreModelId(CallbackInfo ci) {
-        if(options.type != null && FreeBogeyCompat.isFree(options.type.extra())) {
+        if(options.type != null) {
             CompoundTag extra = options.type.extra();
             boolean restored = false;
-            boolean animated = simurail$isAnimatedSelection();
+            boolean free = FreeBogeyCompat.isFree(extra);
+            boolean animated = free && simurail$isAnimatedSelection();
             for(String key : simurail$extraBeforeTypeUpdate.getAllKeys()) {
                 if(extra.contains(key)) continue;
+                // Vehicle audio belongs to this mounting even on a standard bogey.
+                if(!free && !key.startsWith("omiya_audio") && !key.startsWith("omiya_motor")
+                        && !key.startsWith("omiya_diesel") && !key.startsWith("omiya_horn")
+                        && !key.equals("omiya_bell")) continue;
                 if(!animated && (key.equals(FreeBogeyCompat.ANIMATED)
                         || key.equals(FreeBogeyCompat.GAUGE)
                         || key.equals(FreeBogeyCompat.ANIM_RATE)

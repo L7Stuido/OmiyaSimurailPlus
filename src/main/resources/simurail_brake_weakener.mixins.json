@@ -3,6 +3,8 @@
 	"package": "com.crystaelix.simurail.addon.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"mixins": [
+		"ServerLevelPlotBogeysMixin",
+		"ServerLevelTrainSnowMixin",
 		"CeePantographBlockMixin",
 		"CeeElectricalDeviceRenderShapeMixin",
 		"CeePantographAppearanceMixin",
@@ -29,6 +31,7 @@
 		"PhysicsBogeyInertiaMixin",
 		"PhysicsBogeyRotationCenterMixin",
 		"PhysicsBogeyAxleAdhesionMixin",
+		"ConsistPlacementMixin",
 		"PhysicsBogeyWalschaertsWheelAngleMixin",
 		"PhysicsBogeyGoggleMixin",
 		"PhysicsBogeyMenuAccessor",

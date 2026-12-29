@@ -158,7 +158,20 @@ public final class DirectionalPuffSmokeParticle extends TextureSheetParticle {
         spin = (random.nextFloat() - .5f) * .066f;
         oRoll = roll = random.nextFloat() * Mth.TWO_PI;
         scale = .8f + .4f * random.nextFloat();
-        opacity = Math.min(.96f, layer.opacity * coverage * (.84f + .25f * random.nextFloat()));
+        float strength = 1;
+        if (data.soot() > 0) {
+            // Hot soot is dense near the nozzle. Outer wisps mix with clear air.
+            float load = data.soot() / (float) DirectionalPuffSmokeParticleData.MAX_SOOT;
+            float shade = switch (layer) {
+                case CORE -> .052f;
+                case BODY -> .105f;
+                case WISP -> .225f;
+            };
+            shade += (1 - load) * .24f;
+            setColor(shade, shade * .98f, shade * .95f);
+            strength = .38f + .62f * load;
+        }
+        opacity = Math.min(.96f, layer.opacity * coverage * strength * (.84f + .25f * random.nextFloat()));
         previousRadius = quadSize = layer.startRadius * scale;
         previousAlpha = alpha = layer == Layer.CORE ? opacity * .65f : 0;
         pickSprite(sprites);

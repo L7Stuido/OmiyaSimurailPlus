@@ -270,12 +270,21 @@ public final class SteamWheel {
                 ? new Frame(wrap(-frame.turns), wrap(-frame.rolling), frame.travel) : frame;
     }
 
-    float[] audioSample(UUID body, CompoundTag data, int facing, long time) {
-        if (lastSnapshot == Long.MIN_VALUE || !body.equals(owner)
-                || !model.equals(data.getString(FreeBogeyCompat.MODEL_ID))) return null;
+    private boolean currentSnapshot(UUID body, CompoundTag data) {
         // Stationary drivers only send a heartbeat once per second.
         int expiry = step == 0 ? 22 : interval + 2;
-        if (clientClock - arrival > expiry) return null;
+        return lastSnapshot != Long.MIN_VALUE && body.equals(owner)
+                && model.equals(data.getString(FreeBogeyCompat.MODEL_ID)) && clientClock - arrival <= expiry;
+    }
+
+    float[] runningSample(UUID body, CompoundTag data) {
+        if (!currentSnapshot(body, data)) return null;
+        double length = circumference(data, DIAMETER, driver(data) ? DRIVER_CIRCUMFERENCE : SMALL_CIRCUMFERENCE);
+        return RunningAudioAccess.values(step * 20 * length, length / Math.PI, slip);
+    }
+
+    float[] audioSample(UUID body, CompoundTag data, int facing, long time) {
+        if (!currentSnapshot(body, data)) return null;
 
         boolean reverse = reversed(facing, data.getInt(FreeBogeyCompat.MODEL_RY),
                 data.getInt(FreeBogeyCompat.MODEL_RZ), FreeBogeyCompat.animationInverted(data));

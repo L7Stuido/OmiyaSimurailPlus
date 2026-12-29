@@ -26,8 +26,12 @@ repositories {
 
 def mcVersion = "1.21.1"
 def modId = "simurail_brake_weakener"
-def modVersion = "1.0.55-Astra-1205-model50-perf1"
-def releaseLabel = "Astra1.0.55-1205-model50-perf1"
+def modVersion = "1.0.66-Astra-1205-model50-perf1"
+def releaseLabel = "Astra1.0.66-1205-model50-perf1"
+if (providers.gradleProperty("couplerDiagnostics").isPresent()) {
+	modVersion += "-coupler-diag"
+	releaseLabel += "-coupler-diag"
+}
 
 // FML 4 requires the internal version to start with a digit (ModInfo.VALID_VERSION).
 if (!(modVersion ==~ /^\d+.*/)) {
@@ -161,6 +165,7 @@ tasks.register("bbmodelTest", JavaExec) {
 			"--select-class", "com.crystaelix.simurail.addon.bbmodel.BlueprintModelArchiveTest",
 			"--select-class", "com.crystaelix.simurail.addon.client.bbmodel.BbModelLibraryParsingTest",
 			"--select-class", "com.crystaelix.simurail.addon.client.bbmodel.BogeyLinkPoseTest",
+			"--select-class", "com.crystaelix.simurail.addon.client.bbmodel.BogeySnowTest",
 			"--select-class", "com.crystaelix.simurail.addon.bbmodel.BbModelPackagesTest",
 			"--select-class", "com.crystaelix.simurail.addon.BogeyPasteRecoveryTest",
 			"--select-class", "com.crystaelix.simurail.addon.BogeyRecoveryWatchTest",
@@ -171,6 +176,7 @@ tasks.register("bbmodelTest", JavaExec) {
 			"--select-class", "com.crystaelix.simurail.addon.VerticalSuspensionSupportTest",
 			"--select-class", "com.crystaelix.simurail.addon.CouplerLengthsTest",
 			"--select-class", "com.crystaelix.simurail.addon.SmokeEmitterTransformTest",
+			"--select-class", "com.crystaelix.simurail.addon.DieselExhaustTest",
 			"--select-class", "com.crystaelix.simurail.addon.CustomGangwayTest",
 			"--select-class", "com.crystaelix.simurail.addon.ModVersionMetadataTest"
 }
@@ -184,6 +190,12 @@ processResources {
 	inputs.property "version", project.version
 	filesMatching("META-INF/neoforge.mods.toml") {
 		expand "version": project.version
+	}
+}
+
+tasks.withType(Jar).matching { it.name in ["jar", "sourcesJar"] }.configureEach {
+	from(["LICENSE", "LICENSING.md"]) {
+		into "META-INF"
 	}
 }
 

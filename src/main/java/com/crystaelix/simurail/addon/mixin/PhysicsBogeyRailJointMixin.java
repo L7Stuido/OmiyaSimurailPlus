@@ -3,6 +3,7 @@ package com.crystaelix.simurail.addon.mixin;
 import com.crystaelix.simurail.addon.FreeBogeyCompat;
 import com.crystaelix.simurail.addon.PhysicsBogeyRailJoint;
 import com.crystaelix.simurail.addon.RailJointKeys;
+import com.crystaelix.simurail.addon.network.RunningJointPacket;
 import com.crystaelix.simurail.addon.RailJointSchedule;
 import com.crystaelix.simurail.addon.SimurailBrakeWeakenerSounds;
 import com.crystaelix.simurail.api.bogey.BogeySubtype;
@@ -51,6 +52,8 @@ public abstract class PhysicsBogeyRailJointMixin implements PhysicsBogeyRailJoin
 	@Unique private volatile int simurail$railJointMode = DEFAULT_MODE;
 	@Unique private volatile int simurail$jointSwayStrength = DEFAULT_SWAY;
 	@Unique private final RailJointSchedule<Object> simurail$jointSchedule = new RailJointSchedule<>();
+	@Unique private String simurail$jointProfile = "";
+	@Unique private boolean simurail$customJoint;
 	@Unique private double simurail$swayPos;
 	@Unique private double simurail$swayVel;
 
@@ -244,6 +247,13 @@ public abstract class PhysicsBogeyRailJointMixin implements PhysicsBogeyRailJoin
 			float speed = (float)Math.abs(bogey.getMovementSpeed());
 			float volume = Mth.clamp(speed * 0.08F, 0.15F, 0.55F);
 			float pitch = 0.92F + level.getRandom().nextFloat() * 0.16F;
+			CompoundTag extra = options.type == null ? null : options.type.extra();
+			String profile = extra == null ? "" : extra.getString("omiya_audio_profile");
+			if (!profile.equals(simurail$jointProfile)) {
+				simurail$jointProfile = profile;
+				simurail$customJoint = RunningJointPacket.hasJoint(profile);
+			}
+			if (simurail$customJoint && RunningJointPacket.send(bogey, volume, pitch)) return;
 			level.playSound(null, bogey.getBlockPos(), SimurailBrakeWeakenerSounds.RAIL_JOINT.get(),
 					SoundSource.NEUTRAL, volume, pitch);
 		}

@@ -22,6 +22,7 @@ public final class SmokeEmitterMenu extends AbstractContainerMenu {
 	public final int emissionAcceleration;
 	public final boolean automatic;
 	public final boolean fourBeat;
+	public final boolean diesel;
 
 	public SmokeEmitterMenu(int containerId, Inventory inventory, RegistryFriendlyByteBuf buffer) {
 		super(SimurailBrakeWeakenerMenus.SMOKE_EMITTER.get(), containerId);
@@ -35,6 +36,7 @@ public final class SmokeEmitterMenu extends AbstractContainerMenu {
 		emissionAcceleration = buffer.readVarInt();
 		automatic = buffer.readBoolean();
 		fourBeat = buffer.readBoolean();
+		diesel = buffer.readBoolean();
 	}
 
 	public SmokeEmitterMenu(int containerId, SmokeEmitterBlockEntity emitter) {
@@ -47,6 +49,7 @@ public final class SmokeEmitterMenu extends AbstractContainerMenu {
 		emissionSpeed = emitter.getEmissionSpeed();
 		emissionAcceleration = emitter.getEmissionAcceleration();
 		fourBeat = emitter.fourBeat();
+		diesel = emitter.diesel();
 		automatic = emitter.getBlockState().getBlock() instanceof SmokeEmitterBlock block && block.isAutomatic();
 	}
 
@@ -59,6 +62,7 @@ public final class SmokeEmitterMenu extends AbstractContainerMenu {
 		buffer.writeVarInt(emitter.getEmissionAcceleration());
 		buffer.writeBoolean(emitter.getBlockState().getBlock() instanceof SmokeEmitterBlock block && block.isAutomatic());
 		buffer.writeBoolean(emitter.fourBeat());
+		buffer.writeBoolean(emitter.diesel());
 	}
 
 	@Override

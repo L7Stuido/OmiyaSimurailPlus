@@ -38,6 +38,11 @@ public final class SimurailBrakeWeakener {
 		SimurailBrakeWeakenerPackets.register();
 		if (ModList.get().isLoaded("electroenergetics") && !com.crystaelix.simurail.addon.compat.PantographEditorCompat.AVAILABLE)
 			NeoForge.EVENT_BUS.addListener(PantographAppearance::keepWrenchTarget);
+		if (modContainer.getModInfo().getVersion().toString().endsWith("-coupler-diag")) {
+			CouplerTrace.enable();
+			NeoForge.EVENT_BUS.addListener(CouplerTrace::tick);
+			NeoForge.EVENT_BUS.addListener(CouplerTrace::stop);
+		}
 		NeoForge.EVENT_BUS.addListener(CouplerSettings::interact);
 		NeoForge.EVENT_BUS.addListener(BbModelServerSync::onServerTick);
 		NeoForge.EVENT_BUS.addListener(BbModelServerSync::onLogout);

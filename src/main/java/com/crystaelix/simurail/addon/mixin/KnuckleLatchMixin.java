@@ -19,6 +19,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin({AutomaticCouplerBlockEntity.class, CopycatAutomaticCouplerBlockEntity.class})
 public abstract class KnuckleLatchMixin implements KnuckleLatch {
+    @Shadow(remap = false) protected dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle joint;
+
+    @Shadow(remap = false) protected boolean disconnectHold;
+
+    @Override public void simurail$clearDisconnectHold() {
+        disconnectHold = false;
+    }
+
+    @Override public boolean simurail$validCouplerJoint() {
+        return joint != null && joint.isValid();
+    }
+
     @Unique private boolean simurail$open;
     @Unique private long simurail$start = Long.MIN_VALUE;
     @Unique private float simurail$previous;

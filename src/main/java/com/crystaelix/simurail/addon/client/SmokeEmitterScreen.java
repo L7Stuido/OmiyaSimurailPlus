@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -28,6 +29,7 @@ public final class SmokeEmitterScreen extends AbstractContainerScreen<SmokeEmitt
     private final boolean[] dirty = new boolean[SmokeEmitterTransform.COMPONENTS];
     private boolean rotating;
     private boolean fourBeat;
+    private boolean diesel;
     private Button moveButton, rotateButton;
     private int ticks;
 
@@ -41,6 +43,7 @@ public final class SmokeEmitterScreen extends AbstractContainerScreen<SmokeEmitt
         emissionAcceleration = menu.emissionAcceleration;
         draft = menu.initialTransform;
         fourBeat = menu.fourBeat;
+        diesel = menu.diesel;
     }
 
     public static void register(RegisterMenuScreensEvent event) {
@@ -74,11 +77,17 @@ public final class SmokeEmitterScreen extends AbstractContainerScreen<SmokeEmitt
             button(Component.literal("−"), 108, 120 + 20 * axis, 20, () -> step(index, -1));
             button(Component.literal("+"), 130, 120 + 20 * axis, 20, () -> step(index, 1));
         }
+        moveButton.setTooltip(Tooltip.create(Component.translatable(PREFIX + "move_hint")));
+        rotateButton.setTooltip(Tooltip.create(Component.translatable(PREFIX + "turn_hint")));
+        addRenderableWidget(Button.builder(smokeLabel(), b -> {
+            diesel = !diesel;
+            b.setMessage(smokeLabel());
+        }).bounds(leftPos + 6, topPos + 180, menu.automatic ? 70 : 144, 18).build());
         if (menu.automatic) {
             var pulse = Button.builder(pulseLabel(), b -> {
                 fourBeat = !fourBeat;
                 b.setMessage(pulseLabel());
-            }).bounds(leftPos + 6, topPos + 180, 144, 18).build();
+            }).bounds(leftPos + 80, topPos + 180, 70, 18).build();
             addRenderableWidget(pulse);
         }
         button(Component.translatable(PREFIX + "reset"), 6, 201, 70, this::reset);
@@ -163,13 +172,17 @@ public final class SmokeEmitterScreen extends AbstractContainerScreen<SmokeEmitt
         super.onClose();
     }
 
+    private Component smokeLabel() {
+        return Component.translatable(PREFIX + (diesel ? "diesel" : "steam"));
+    }
+
     private Component pulseLabel() {
         return Component.translatable(PREFIX + (fourBeat ? "four_beat" : "distance_mode"));
     }
 
     private void confirm() {
         VeilPacketManager.server().sendPacket(new SmokeEmitterSettingsPacket(menu.pos, maximumDistance, density,
-                emissionSpeed, emissionAcceleration, fourBeat));
+                emissionSpeed, emissionAcceleration, fourBeat, diesel));
         onClose();
     }
 
@@ -222,7 +235,5 @@ public final class SmokeEmitterScreen extends AbstractContainerScreen<SmokeEmitt
                     : String.format(Locale.ROOT, "%+.4f m", draft.component(i) / 64.0);
             g.drawString(font, value, x + 26, row, 0xffffff, false);
         }
-        if (!menu.automatic) g.drawString(font, Component.translatable(PREFIX + (rotating ? "turn_hint" : "move_hint")),
-                x + 7, y + 184, 0xe2e7ef, false);
     }
 }
